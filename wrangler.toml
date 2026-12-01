@@ -1,0 +1,16 @@
+name = "clf-diagrams"
+main = "cloudflare/worker.ts"
+compatibility_date = "2026-10-01"
+workers_dev = true
+[observability]
+enabled = false
+[assets]
+directory = "./src/main/webapp"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/mcp", "/.well-known/agent.json"]
+[[durable_objects.bindings]]
+name = "AGENT_RELAY"
+class_name = "AgentRelay"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AgentRelay"]

@@ -1,3 +1,4 @@
+window.addEventListener('beforeinstallprompt', function(event) { window.clfInstall = event; });
 /**
  * Copyright (c) 2020-2025, JGraph Holdings Ltd
  * Copyright (c) 2020-2025, draw.io AG
@@ -39,6 +40,8 @@ var urlParams = (function()
     
     return result;
 })();
+
+if (!urlParams.mode) urlParams.mode = 'device';
 
 // Forces CDN caches by passing URL parameters via URL hash
 if (window.location.hash != null && window.location.hash.substring(0, 2) == '#P')
@@ -379,7 +382,7 @@ function checkAllLoaded()
 {
     if (mxScriptsLoaded && mxWinLoaded)
     {
-        App.main();				
+        App.main(function(ui) { import('./clf-workspace.mjs').then(function(module) { module.attach(ui); }); });				
     }
 };
 
