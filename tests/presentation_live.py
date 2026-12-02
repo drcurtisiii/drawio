@@ -37,7 +37,7 @@ with sync_playwright() as playwright:
     page.locator('dialog[open] input[type=file]').set_input_files([
         {'name':'First.txt','mimeType':'text/plain','buffer':b'First exhibit'},
         {'name':'Second.png','mimeType':'image/png','buffer':b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=')}])
-    page.get_by_text('Second.png',exact=False).first.wait_for()
+    page.locator('dialog[open]').get_by_text('Second.png',exact=False).first.wait_for()
     btn('Done').click()
     geom = """() => ['fixture-a','fixture-b','fixture-edge'].map(id=>JSON.stringify(testEditor.editor.graph.model.getCell(id).geometry))"""
     before = page.evaluate(geom)

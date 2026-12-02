@@ -1,3 +1,4 @@
+import {planRoutes} from './routes.mjs';
 
 let proportion=50;
 function el(tag,parent,label){const n=document.createElement(tag);if(label)n.textContent=label;parent?.append(n);return n;}
@@ -26,12 +27,20 @@ export function exhibits(ui){
   }catch(err){message.textContent=err.message;}finally{input.disabled=false;}};
   button(d,'Done',()=>d.close());d.onclose=()=>d.remove();draw();d.showModal();
 }
-export function present(ui){
+export function present(ui,switchPage){
   const graph=ui.editor.graph,bounds=graph.getGraphBounds(),scale=graph.view.scale;
   const svg=graph.getSvg('#ffffff',1,0,false,false,true);
   const W=parseFloat(svg.getAttribute('width'))||1,H=parseFloat(svg.getAttribute('height'))||1;
-  const nodes=[];
-  graph.view.states.visit((id,s)=>{if(graph.model.isVertex(s.cell))nodes.push({id:s.cell.id,cell:s.cell,x:(s.x-bounds.x)/scale,y:(s.y-bounds.y)/scale,w:s.width/scale,h:s.height/scale});});
+  const nodes=[],edges=[];
+  const coord=p=>({x:(p.x-bounds.x)/scale,y:(p.y-bounds.y)/scale});
+  graph.view.states.visit((id,s)=>{
+    if(graph.model.isVertex(s.cell))nodes.push({id:s.cell.id,cell:s.cell,...coord(s),w:s.width/scale,h:s.height/scale,
+      label:name(graph,s.cell),style:s.style});
+    if(graph.model.isEdge(s.cell))edges.push({source:s.visibleSourceState?.cell.id??s.cell.source?.id,
+      target:s.visibleTargetState?.cell.id??s.cell.target?.id,points:(s.absolutePoints||[]).filter(Boolean).map(coord),
+      label:s.cell.value?name(graph,s.cell):'',labelPoint:s.absoluteOffset&&coord(s.absoluteOffset),style:s.style});
+  });
+  const routes=planRoutes(nodes,edges);
   const d=el('dialog',document.body);d.className='clf-present';
   const toolbar=el('header',d),body=el('main',d),stage=el('div',body);stage.className='stage';stage.tabIndex=0;
   const flat=el('div',stage),space=el('div',stage);flat.className='projection';space.className='projection';space.hidden=true;
@@ -41,11 +50,30 @@ export function present(ui){
   for(const [key,val] of [['min',15],['max',85]])divider.setAttribute('aria-value'+key,val);
   const panel=el('section',body),heading=el('strong',panel),fileList=el('select',panel),media=el('div',panel);panel.className='exhibit';media.className='media';fileList.ariaLabel='Exhibit';
   const close=button(panel,'Close exhibit',()=>{modal=false;layout();returnFocus?.focus();});
+  const tab=el('select',toolbar);tab.ariaLabel='Diagram tab';
+  for(const page of ui.pages||[])tab.add(new Option(page.getName(),page.getId()));
+  tab.value=ui.currentPage?.getId()||'';
+  tab.onchange=()=>switchPage(tab.value,renderer.value,arrangement.value);
   const selector=el('select',toolbar);selector.ariaLabel='Diagram node';
   selector.add(new Option('Select a node',''));for(const n of nodes)selector.add(new Option(name(graph,n.cell),n.id));
   selector.onchange=()=>choose(nodes.find(n=>n.id===selector.value));
   const renderer=el('select',toolbar);renderer.ariaLabel='Diagram renderer';['2D','3D'].forEach(v=>renderer.add(new Option(v,v)));
   const arrangement=el('select',toolbar);arrangement.ariaLabel='Exhibit layout';['Regular','Split'].forEach(v=>arrangement.add(new Option(v,v)));
+  const previous=button(toolbar,'←',()=>navigate('previous')),next=button(toolbar,'→',()=>navigate('next'));
+  previous.ariaLabel='Previous node';next.ariaLabel='Next node';
+  previous.title='Previous node (Left Arrow)';next.title='Next node (Right Arrow)';
+  const fork=button(toolbar,'Next fork',()=>navigate('next-fork'));
+  const location=el('span',toolbar);
+  function routeIndex(){return routes.findIndex(r=>r.nodes.includes(selected));}
+  function navigate(direction){
+    const i=routeIndex(),route=routes[i],index=route?.nodes.indexOf(selected)??-1;
+    let n;
+    if(direction==='next-fork')n=routes[i+1]?.nodes[0];
+    else if(direction==='previous')n=index>0?route.nodes[index-1]:routes[i-1]?.nodes.at(-1);
+    else if(direction==='next')n=route?.nodes[index+1]||routes[i+1]?.nodes[0];
+    else throw Error('Unknown navigation direction');
+    if(n)choose(n);return state();
+  }
   const open=button(toolbar,'Open exhibit',()=>{returnFocus=open;modal=true;layout();fileList.focus();});
   function fit(){if(three)camera?.fit();else{flatZoom=1;dx=dy=0;resize();}}
   function zoom(f){if(three)camera?.zoom(1/f);else{flatZoom=Math.max(.05,Math.min(100,flatZoom*f));resize();}}
@@ -71,7 +99,13 @@ export function present(ui){
     v.src=activeUrl;
   }
   fileList.onchange=()=>{index=Number(fileList.value);display();};
-  function choose(n){if(selected!==n){selected=n;index=Math.max(0,current().findIndex(f=>f.preview));}selector.value=n?.id||'';display();}
+  function choose(n){if(selected!==n){selected=n;index=Math.max(0,current().findIndex(f=>f.preview));}selector.value=n?.id||'';display();
+    const i=routeIndex(),r=routes[i],j=r?.nodes.indexOf(n)??-1;
+    location.textContent=r?'Tree '+r.tree+' · Branch '+r.branch+' · '+(j+1)+'/'+r.nodes.length:'';
+    previous.disabled=i<0||(i===0&&j===0);next.disabled=!routes.length||(i===routes.length-1&&j===r.nodes.length-1);
+    fork.disabled=i+1>=routes.length;
+    camera?.focus(n,!camera.status().orbitNode);
+    }
   function resize(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;
     const s=Math.min(w/W,h/H)*.94*flatZoom;
     flatSvg.style.cssText='position:absolute;left:50%;top:50%;transform:translate(calc(-50% + '+dx+'px),calc(-50% + '+dy+'px)) scale('+s+');';
@@ -80,7 +114,7 @@ export function present(ui){
   function layout(){body.classList.toggle('split',split);divider.hidden=!split;panel.hidden=!split&&!modal;close.hidden=split;open.hidden=split;display();resize();}
   arrangement.onchange=()=>{split=arrangement.value==='Split';modal=false;layout();};
   renderer.onchange=async()=>{three=renderer.value==='3D';space.hidden=!three;flat.hidden=three;resize();
-    if(three&&!camera&&!loading){loading=true;try{const {makeCamera}=await import('./camera.mjs');const c=await makeCamera(space,svg,W,H);if(!d.open)c.dispose();else camera=c;}
+    if(three&&!camera&&!loading){loading=true;try{const {makeCamera}=await import('./camera.mjs');const c=await makeCamera(space,W,H,nodes,edges);if(!d.open)c.dispose();else {camera=c;camera.focus(selected,true);}}
       catch(e){notice.textContent='3D unavailable: '+e.message;renderer.value='2D';three=false;space.hidden=true;flat.hidden=false;}finally{loading=false;}}};
   let drag;
   divider.onpointerdown=e=>{e.preventDefault();divider.focus();body.classList.add("resizing");divider.setPointerCapture(e.pointerId);drag=e.pointerId;};
@@ -92,21 +126,22 @@ export function present(ui){
   stage.onpointermove=e=>{if(start&&!three){dx=start[2]+e.clientX-start[0];dy=start[3]+e.clientY-start[1];resize();}};
   stage.onpointercancel=()=>{start=null;};
   stage.onpointerup=e=>{if(!start)return;const moved=Math.hypot(e.clientX-start[0],e.clientY-start[1]);start=null;if(moved>4)return;
-    const r=flatSvg.getBoundingClientRect(),p=three?camera?.pick(e.clientX,e.clientY):[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height];
+    if(three){const hit=camera?.pick(e.clientX,e.clientY);if(hit)choose(hit);return;}
+    const r=flatSvg.getBoundingClientRect(),p=[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height];
     if(!p)return;const n=nodes.filter(n=>p[0]>=n.x&&p[0]<=n.x+n.w&&p[1]>=n.y&&p[1]<=n.y+n.h).sort((a,b)=>a.w*a.h-b.w*b.h)[0];if(n)choose(n);};
   stage.addEventListener('wheel',e=>{if(!three){e.preventDefault();if(e.shiftKey){dx-=e.deltaY;resize();}else zoom(e.deltaY<0?1.1:1/1.1);}},{passive:false});
-  stage.onkeydown=e=>{if(e.key==='Home')fit();else if(['+','=','-'].includes(e.key))zoom(e.key==='-'?1/1.2:1.2);else if(!three&&e.key.startsWith('Arrow')){dx+=({ArrowLeft:32,ArrowRight:-32}[e.key]||0);dy+=({ArrowUp:32,ArrowDown:-32}[e.key]||0);resize();}else return;e.preventDefault();};
+  stage.onkeydown=e=>{if(three&&['ArrowLeft','ArrowRight'].includes(e.key))navigate(e.key==='ArrowLeft'?'previous':'next');else if(e.key==='Home')fit();else if(['+','=','-'].includes(e.key))zoom(e.key==='-'?1/1.2:1.2);else if(!three&&e.key.startsWith('Arrow')){dx+=({ArrowLeft:32,ArrowRight:-32}[e.key]||0);dy+=({ArrowUp:32,ArrowDown:-32}[e.key]||0);resize();}else return;e.preventDefault();};
   d.oncancel=e=>{if(modal){e.preventDefault();close.click();}};
   const observer=new ResizeObserver(resize);observer.observe(stage);
   d.onclose=()=>{clear();observer.disconnect();camera?.dispose();d.remove();};
   d.showModal();ratio(proportion);index=Math.max(0,current().findIndex(f=>f.preview));choose(selected);layout();stage.focus();
   function state(){
     const exhibit=current()[index];
-    return {active:d.open,renderer:renderer.value,layout:arrangement.value,nodeId:selected?.id,
+    return {active:d.open,renderer:renderer.value,layout:arrangement.value,nodeId:selected?.id,pageId:ui.currentPage?.getId(),tree:routes[routeIndex()]?.tree,branch:routes[routeIndex()]?.branch,...(three?camera?.status():{}),
       exhibit:exhibit?.name,viewer:panel.hidden?null:media.firstElementChild?.tagName.toLowerCase()};
   }
   return {
-    get active(){return d.open;},state,close:()=>d.close(),
+    get active(){return d.open;},state,navigate,close:()=>d.close(),
     async setMode(render,layoutName){
       if(!['2D','3D'].includes(render)||!['Regular','Split'].includes(layoutName))throw Error('Invalid presentation mode');
       if(renderer.value!==render){renderer.value=render;await renderer.onchange();}

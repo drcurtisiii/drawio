@@ -36,8 +36,15 @@ export function attach(ui) {
     if(presentation?.active)return presentation;
     const {present}=await import('./presentation/view.mjs');
     if(dialog.open) dialog.close();
-    presentation=present(ui);
+    presentation=present(ui,switchPresentationPage);
     return presentation;
+  }
+  async function switchPresentationPage(id,renderer,layout){
+    if(id&&ui.currentPage?.getId()!==id){
+      const page=ui.getPageById(id);if(!page)throw Error('Unknown page ID');
+      if(presentation?.active)presentation.close();ui.selectPage(page);
+    }
+    return (await startPresentation()).setMode(renderer,layout);
   }
   button('Present diagram',startPresentation);
   const presentAction=ui.actions.get('presentationMode');
@@ -59,6 +66,7 @@ export function attach(ui) {
       'append-local-open':'{uploadId,offset,base64} Append a chunk, up to 2 MiB decoded; returns next byte offset',
       'finish-local-open':'{uploadId} Verify hash and original revision and open the completed file',
       'present-diagram':'{renderer:"2D"|"3D",layout:"Regular"|"Split",pageId?}',
+      'navigate-presentation':'{direction: previous|next|next-fork} Move within the active tab',
       'find-presentation-nodes':'{query} Search current presentation page for node IDs and exhibit filenames',
       'show-node-exhibit':'{nodeId,filename?} Select a node and display its exhibit',
       'presentation-status':'{} Read current presentation mode, selected node, filename and viewer',
@@ -97,12 +105,9 @@ export function attach(ui) {
       return {title:ui.getCurrentFile()?.getTitle(),sha256:digest};
     }
     if(action==='present-diagram'){
-      if(input.pageId&&ui.currentPage?.getId()!==input.pageId){
-        const page=ui.getPageById(input.pageId);if(!page)throw Error('Unknown page ID');
-        if(presentation?.active)presentation.close();ui.selectPage(page);
-      }
-      return (await startPresentation()).setMode(input.renderer,input.layout);
+      return switchPresentationPage(input.pageId,input.renderer,input.layout);
     }
+    if(action==='navigate-presentation'){if(!presentation?.active)throw Error('Start presentation first');return presentation.navigate(input.direction);}
     if(action==='presentation-status')return presentation?.active?presentation.state():{active:false};
     if(action==='find-presentation-nodes'||action==='show-node-exhibit'){
       if(!presentation?.active)throw Error('Start present-diagram first');
