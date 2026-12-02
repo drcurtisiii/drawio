@@ -49,7 +49,7 @@ export function makeCamera(host,width,height,nodes,edges){
     if(edge.label&&edge.labelPoint)label(edge.label,160,36,point(edge.labelPoint.x,edge.labelPoint.y,4),edge.style);
   }
   for(const n of nodes){
-    const depth=Math.max(6,Math.min(28,Math.min(n.w,n.h)*.22));
+    const depth=4*Math.max(6,Math.min(28,Math.min(n.w,n.h)*.22));
     const front=new T.MeshStandardMaterial({color:color(n.style.fillColor,'#edf4fa'),roughness:.8});
     const side=material(color(n.style.strokeColor,'#536e80'));
     const mesh=new T.Mesh(bodyGeometry(n,depth),[front,side]);
