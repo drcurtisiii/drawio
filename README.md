@@ -1,3 +1,7 @@
+## CLF Diagrams workspace
+
+The Workspace panel saves each diagram as a complete draw.io file. On December 2, 2026, Ray selected whole-file versions after a representative saved diagram measured 95,044 bytes. First save asks for a name. Repeat saves offer Overwrite to create a new version of the same record, or Save with a new name to create another record. Google Drive updates use the existing Drive file ID and pin new revisions. Firm Dropbox uses revision-checked writes and the account’s revision history. The synced-folder option keeps separate full snapshots.
+
 # draw.io
 
 ## About

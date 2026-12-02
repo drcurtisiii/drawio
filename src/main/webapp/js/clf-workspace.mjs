@@ -1,3 +1,4 @@
+import {driveClient} from './clf-drive.mjs';
 import {createRelayClient} from './diagram-relay.mjs';
 
 export function attach(ui) {
@@ -25,7 +26,7 @@ export function attach(ui) {
   const menu = document.createElement('button');
   menu.textContent = 'Workspace';
   menu.style.cssText = 'position:fixed;right:12px;bottom:32px;z-index:20;border:0;background:#174464;color:white;padding:8px 15px;border-radius:5px;cursor:pointer';
-  menu.onclick = () => dialog.showModal();
+  menu.onclick = showWorkspace;
   document.body.append(menu);
 
   async function revision() {
@@ -33,8 +34,17 @@ export function attach(ui) {
     return Array.from(new Uint8Array(bytes), n=>n.toString(16).padStart(2,'0')).join('');
   }
   async function execute({action,input={}}) {
-    if(action === 'schema') return {actions:{read:'Returns current multipage draw.io XML, selected cell IDs and revision',add_shape:'{revision,label,x,y,width?,height?} on current page',connect:'{revision,from,to,label?} on current page',set_label:'{revision,id,label}',move:'{revision,id,dx,dy} in diagram units',add_page:'{revision,name}',select_page:'{revision,id}'},coordinates:'Diagram units. Read again after edits.'};
+    if(action === 'schema') return {actions:{...driveSchema,read:'Returns current multipage draw.io XML, selected cell IDs and revision',add_shape:'{revision,label,x,y,width?,height?} on current page',connect:'{revision,from,to,label?} on current page',set_label:'{revision,id,label}',move:'{revision,id,dx,dy} in diagram units',add_page:'{revision,name}',select_page:'{revision,id}'},coordinates:'Diagram units. Read again after edits.'};
     if(action === 'read') return {xml:xml(),pages:(ui.pages||[]).map(p=>({id:p.getId(),name:p.getName()})),currentPage:ui.currentPage?.getId(),selection:graph.getSelectionCells().map(c=>c.id),revision:await revision()};
+    if(Object.hasOwn(driveSchema,action)){
+      const allowed=action==='save-to-google-drive'?['revision','asNewFile','name']:action==='open-google-drive-project'?['revision','fileId']:[];
+      if(Object.keys(input).some(key=>!allowed.includes(key)))throw Error('Unexpected command field.');
+      if(action==='google-drive-status')return drive.status();
+      if(action==='list-google-drive-projects')return drive.list();
+      if(input.revision!==await revision())throw Error('Diagram changed. Read it again.');
+      if(action==='save-to-google-drive')return saveDrive(input);
+      return openDrive(input.fileId,input.revision);
+    }
     if(input.revision !== await revision()) throw Error('Diagram changed. Read it again.');
     const cell = id => {const c=model.getCell(id); if(!c)throw Error('Unknown cell'); return c;};
     const number = x=>{if(!Number.isFinite(x))throw Error('Expected a number');return x;};
@@ -70,7 +80,19 @@ export function attach(ui) {
   }
   offerInstall();
   window.addEventListener('beforeinstallprompt',offerInstall);
-  let folder;
+  let folder, synced;
+  async function saveChoice(previous, requested){
+    if(!previous)return 'new';
+    if(requested!==undefined){
+      if(typeof requested!=='boolean')throw Error('asNewFile must be true or false.');
+      return requested?'new':'overwrite';
+    }
+    return choose([{id:'overwrite',label:'Overwrite — new version of '+previous.name},{id:'new',label:'Save with a new name'}],'save options','Save');
+  }
+  function differentName(name,previous){
+    if(previous && name.toLowerCase()===previous.name.toLowerCase())throw Error('Choose a different name for the new file.');
+    return name;
+  }
   async function directory(){
     if(!window.showDirectoryPicker) throw Error('Choose a synced folder in desktop Chrome or Edge.');
     return folder ||= await window.showDirectoryPicker({mode:'readwrite',id:'clf-diagrams'});
@@ -83,18 +105,25 @@ export function attach(ui) {
     return name;
   }
   button('Save version to a synced Dropbox folder',async()=>{
-    const dir=await directory(),name=projectName(),data=xml();
+    const dir=await directory(),file=ui.getCurrentFile(),previous=synced?.file===file?synced:null;
+    const overwrite=await saveChoice(previous)==='overwrite';
+    const name=overwrite?previous.name:differentName(projectName(),previous),data=xml();
+    if(!overwrite){
+      try{await dir.getFileHandle(name+'.drawio');throw Error('That name already exists. Choose another name.');}
+      catch(error){if(error.name!=='NotFoundError')throw error;}
+    }
     const history=await (await dir.getDirectoryHandle('.diagram-versions',{create:true})).getDirectoryHandle(name,{create:true});
     await write(history,new Date().toISOString().replaceAll(':','-')+'-'+crypto.randomUUID().slice(0,8)+'.drawio',data);
     await write(dir,name+'.drawio',data);
+    synced={file,name};
     status.textContent='Diagram and version saved in '+dir.name;
   });
-  async function choose(items,label){
+  async function choose(items,label,verb='Open'){
     if(!items.length)throw Error('No '+label+' available.');
     const select=document.createElement('select');
     for(const item of items)select.add(new Option(item.label,item.id));
     const pick=document.createElement('dialog'),ok=document.createElement('button'),cancel=document.createElement('button');
-    ok.textContent='Open';cancel.textContent='Cancel';pick.append(select,ok,cancel);dialog.append(pick);
+    ok.textContent=verb;cancel.textContent='Cancel';pick.append(select,ok,cancel);dialog.append(pick);
     const answer=await new Promise(resolve=>{ok.onclick=()=>pick.close('open');cancel.onclick=()=>pick.close();pick.onclose=()=>resolve(pick.returnValue==='open'?select.value:null);pick.showModal();});
     pick.remove();if(!answer)throw new DOMException('Cancelled','AbortError');return answer;
   }
@@ -110,7 +139,7 @@ export function attach(ui) {
     for await(const [id,h] of dir.entries())if(h.kind==='file')versions.push({id,label:id});
     versions.sort((a,b)=>b.id.localeCompare(a.id));
     const version=await choose(versions,'versions');
-    await restore(await (await (await dir.getFileHandle(version)).getFile()).text(),name+'.drawio');
+    if(await restore(await (await (await dir.getFileHandle(version)).getFile()).text(),name+'.drawio'))synced={name,file:ui.getCurrentFile()};
   });
   let accessKey, opened;
   async function db(action,input={}){
@@ -122,8 +151,10 @@ export function attach(ui) {
   }
   button('Save to firm Dropbox',async()=>{
     const file=ui.getCurrentFile();
-    const name=opened?.file===file?opened.name:projectName();
-    const rev=opened?.file===file?opened.rev:undefined;
+    const previous=opened?.file===file?opened:null;
+    const overwrite=await saveChoice(previous)==='overwrite';
+    const name=overwrite?previous.name:differentName(projectName(),previous);
+    const rev=overwrite?previous.rev:undefined;
     const data=await db('save',{name,rev,xml:xml()});
     opened={name,rev:data.rev,file};status.textContent='Saved '+name+' to firm Dropbox.';
   });
@@ -148,30 +179,88 @@ export function attach(ui) {
       try {
         const data=await db('open',{name:linkedName});
         if(await restore(data.xml,linkedName+'.drawio')){
-          opened={name:linkedName,rev:data.rev,file:ui.getCurrentFile()};menu.textContent='Workspace';menu.onclick=()=>dialog.showModal();
+          opened={name:linkedName,rev:data.rev,file:ui.getCurrentFile()};menu.textContent='Workspace';menu.onclick=showWorkspace;
         }
       }catch(error){status.textContent=error.message;}
     };
   }
-  async function token(){
-    const r=await fetch('/api/google/token',{method:'POST'}),data=await r.json();
-    if(!r.ok) throw Error(data.error||'Connect Google Drive first.');
-    return data.accessToken;
+  const drive=driveClient();
+  const driveSchema={
+    'google-drive-status':'{}',
+    'list-google-drive-projects':'{}',
+    'save-to-google-drive':'{revision,name?,asNewFile?} First save requires name. For a repeat save choose false to overwrite or true plus a new name.',
+    'open-google-drive-project':'{revision,fileId} Opens a listed diagram with user confirmation.'
+  };
+  const driveStatus=document.createElement('p');
+  driveStatus.setAttribute('role','status');
+  dialog.append(driveStatus);
+  let activeDrive, savingDrive=false;
+  function storageKey(file){
+    const firstPage=ui.pages?.[0]?.getId();
+    if(!file || !firstPage)return null;
+    return 'clf-drive:'+JSON.stringify([file.getTitle(),firstPage]);
   }
-  button('Connect Google Drive',()=>window.open('/api/google/login','clf-drive','popup,width=540,height=700'));
-  button('Save a copy to Google Drive',async()=>{
-    const name=projectName()+'.drawio',auth=await token(),boundary='clf-'+crypto.randomUUID();
-    const body=new Blob(['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n',JSON.stringify({name,appProperties:{clfDiagram:'1'}}),'\r\n--'+boundary+'\r\nContent-Type: application/xml\r\n\r\n',xml(),'\r\n--'+boundary+'--\r\n']);
-    const r=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{Authorization:'Bearer '+auth,'Content-Type':'multipart/related; boundary='+boundary},body});    if(!r.ok)throw Error('Drive save failed ('+r.status+').');status.textContent='Saved '+name+' to Drive.';
+  function previousDrive(file){
+    if(activeDrive?.file===file)return activeDrive;
+    const key=storageKey(file);
+    if(!key)return null;
+    try{return JSON.parse(localStorage.getItem(key));}catch{return null;}
+  }
+  function remember(file,record){
+    activeDrive={file,...record};
+    const key=storageKey(file);
+    if(key)try{localStorage.setItem(key,JSON.stringify(record));}catch{}
+  }
+  function showWorkspace(){dialog.showModal();refreshDrive();}
+  async function refreshDrive(){
+    try{
+      const state=await drive.status();
+      driveStatus.textContent='Google Drive · '+(state.connected?'Connected':state.configured?'Disconnected':'Configuration incomplete');
+      connect.hidden=!state.configured||state.connected;
+      disconnect.hidden=!state.connected;
+      saveButton.disabled=openButton.disabled=!state.connected;
+    }catch{driveStatus.textContent='Google Drive status unavailable';}
+  }
+  async function saveDrive(input){
+    if(savingDrive)throw Error('A Drive save is already in progress.');
+    savingDrive=true;
+    try{
+      const file=ui.getCurrentFile(),previous=previousDrive(file);
+      if(input && previous && typeof input.asNewFile!=='boolean')throw Error('Choose overwrite or save with a new name.');
+      const overwrite=await saveChoice(previous,input?.asNewFile)==='overwrite';
+      let name=previous?.name;
+      if(!overwrite){
+        const base=input?input.name:projectName();
+        if(typeof base!=='string'||!base.trim())throw Error('A name is required.');
+        name=differentName(base.trim().replace(/\.drawio$/i,'')+'.drawio',previous);
+      }
+      if(input && input.revision!==await revision())throw Error('Diagram changed. Read it again.');
+      const saved=await drive.save(name,xml(),overwrite?previous.id:null);
+      if(ui.getCurrentFile()===file)remember(file,saved);
+      status.textContent='Saved '+saved.name+' to Google Drive.';
+      return saved;
+    }finally{savingDrive=false;}
+  }
+  async function openDrive(requestedId,expectedRevision){
+    if(expectedRevision && (typeof requestedId!=='string'||!requestedId))throw Error('fileId is required.');
+    const files=await drive.list();
+    const id=requestedId??await choose(files.map(f=>({id:f.id,label:f.name})),'Drive diagrams');
+    const selected=files.find(f=>f.id===id);
+    if(!selected)throw Error('Choose a listed diagram.');
+    const data=await drive.open(id);
+    if(expectedRevision && expectedRevision!==await revision())throw Error('Diagram changed. Read it again.');
+    if(!await restore(data,selected.name))throw Error('Open cancelled.');
+    remember(ui.getCurrentFile(),selected);
+    return selected;
+  }
+  const connect=button('Connect Google Drive',()=>window.open('/api/google/login','clf-drive','popup,width=540,height=700'));
+  const disconnect=button('Disconnect Google Drive',async()=>{await drive.disconnect();await refreshDrive();});
+  const saveButton=button('Save to Google Drive',()=>saveDrive());
+  const openButton=button('Open from Google Drive',()=>openDrive());
+  window.addEventListener('message',event=>{
+    if(event.origin===location.origin && event.data?.type==='clf-diagrams-google')refreshDrive();
   });
-  button('Open from Google Drive',async()=>{
-    const auth=await token(),headers={Authorization:'Bearer '+auth};
-    const query=new URLSearchParams({q:"trashed = false and appProperties has { key='clfDiagram' and value='1' }",fields:'nextPageToken,files(id,name)',pageSize:'100'});
-    const items=[];let next;
-    do{if(next)query.set('pageToken',next);const r=await fetch('https://www.googleapis.com/drive/v3/files?'+query,{headers});if(!r.ok)throw Error('Drive listing failed.');const page=await r.json();items.push(...page.files.map(f=>({id:f.id,label:f.name})));next=page.nextPageToken;}while(next);
-    const id=await choose(items,'Drive diagrams'),r=await fetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(id)+'?alt=media',{headers});
-    if(!r.ok)throw Error('Drive download failed.');await restore(await r.text(),items.find(i=>i.id===id).label);
-  });
+  window.addEventListener('focus',()=>{if(dialog.open)refreshDrive();});
   const attachments=document.createElement('input');attachments.type='file';attachments.multiple=true;
   const label=document.createElement('label');label.textContent='Attachments for portable HTML ';label.append(attachments);dialog.append(label);
   button('Download portable HTML',async()=>{
