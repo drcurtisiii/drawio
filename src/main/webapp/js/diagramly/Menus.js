@@ -6350,21 +6350,12 @@
 		
 		this.put('openFrom', new Menu(function(menu, parent)
 		{
-			if (editorUi.drive != null)
+			if (editorUi.showWorkspaceDriveOpen)
 			{
-				menu.addItem(mxResources.get('googleDrive') + '...', null, function()
-				{
-					editorUi.pickFile(App.MODE_GOOGLE);
-				}, parent);
+				menu.addItem(mxResources.get('googleDrive') + '...', null,
+					editorUi.showWorkspaceDriveOpen, parent);
 			}
-			else if (editorUi.isModeEnabled(App.MODE_GOOGLE))
-			{
-				menu.addItem(mxResources.get('googleDrive') + ' (' + mxResources.get('loading') + '...)', null, function()
-				{
-					// do nothing
-				}, parent, null, false);
-			}
-			
+
 			if (editorUi.isModeReady(App.MODE_ONEDRIVE))
 			{
 				menu.addItem(mxResources.get('oneDrive') + '...', null, function()

@@ -282,12 +282,17 @@ export function attach(ui) {
     }
     dialog.close();
   }
-  ui.showWorkspaceDriveImport=async()=>{
+  async function showDrivePicker(actionButton){
     if(!dialog.open)dialog.showModal();
     await refreshDrive();
-    if(insertButton.disabled){status.textContent='Connect Google Drive, then choose Insert into current diagram.';return;}
-    try{await insertFromDrive();}catch(error){if(error.name!=='AbortError')status.textContent=error.message;}
-  };
+    if(actionButton.disabled){
+      status.textContent='Connect Google Drive, then choose '+actionButton.textContent+'.';
+      return;
+    }
+    actionButton.click();
+  }
+  ui.showWorkspaceDriveOpen=()=>showDrivePicker(openButton);
+  ui.showWorkspaceDriveImport=()=>showDrivePicker(insertButton);
   const connect=button('Connect Google Drive',()=>window.open('/api/google/login','clf-drive','popup,width=540,height=700'));
   const disconnect=button('Disconnect Google Drive',async()=>{await drive.disconnect();await refreshDrive();});
   const saveButton=button('Save to Google Drive',()=>saveDrive());
