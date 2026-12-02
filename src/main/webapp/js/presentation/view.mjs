@@ -100,4 +100,34 @@ export function present(ui){
   const observer=new ResizeObserver(resize);observer.observe(stage);
   d.onclose=()=>{clear();observer.disconnect();camera?.dispose();d.remove();};
   d.showModal();ratio(proportion);index=Math.max(0,current().findIndex(f=>f.preview));choose(selected);layout();stage.focus();
+  function state(){
+    const exhibit=current()[index];
+    return {active:d.open,renderer:renderer.value,layout:arrangement.value,nodeId:selected?.id,
+      exhibit:exhibit?.name,viewer:panel.hidden?null:media.firstElementChild?.tagName.toLowerCase()};
+  }
+  return {
+    get active(){return d.open;},state,close:()=>d.close(),
+    async setMode(render,layoutName){
+      if(!['2D','3D'].includes(render)||!['Regular','Split'].includes(layoutName))throw Error('Invalid presentation mode');
+      if(renderer.value!==render){renderer.value=render;await renderer.onchange();}
+      if(renderer.value!==render)throw Error(notice.textContent);
+      if(arrangement.value!==layoutName){arrangement.value=layoutName;arrangement.onchange();}
+      return state();
+    },
+    find(query){
+      return nodes.filter(n=>(name(graph,n.cell)+' '+n.id).toLowerCase().includes(query.toLowerCase()))
+        .map(n=>({id:n.id,label:name(graph,n.cell),exhibits:files(graph,n.cell).map(f=>f.name)}));
+    },
+    select(id,filename){
+      const n=nodes.find(n=>n.id===id);
+      if(!n)throw Error('Unknown node on the presented page');
+      const exhibits=files(graph,n.cell);
+      const i=filename===undefined?-1:exhibits.findIndex(f=>f.name===filename);
+      if(filename!==undefined&&i<0)throw Error('Exhibit not found on this node');
+      choose(n);
+      if(i>=0)index=i;
+      if(!split&&exhibits.length){modal=true;returnFocus=open;}
+      layout();return state();
+    }
+  };
 }

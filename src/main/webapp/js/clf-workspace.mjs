@@ -31,10 +31,13 @@ export function attach(ui) {
     const {exhibits}=await import('./presentation/view.mjs');
     dialog.close();exhibits(ui);
   });
+  let presentation,upload;
   async function startPresentation(){
+    if(presentation?.active)return presentation;
     const {present}=await import('./presentation/view.mjs');
     if(dialog.open) dialog.close();
-    present(ui);
+    presentation=present(ui);
+    return presentation;
   }
   button('Present diagram',startPresentation);
   const presentAction=ui.actions.get('presentationMode');
@@ -50,7 +53,62 @@ export function attach(ui) {
     return Array.from(new Uint8Array(bytes), n=>n.toString(16).padStart(2,'0')).join('');
   }
   async function execute({action,input={}}) {
-    if(action === 'schema') return {actions:{...driveSchema,read:'Returns current multipage draw.io XML, selected cell IDs and revision',add_shape:'{revision,label,x,y,width?,height?} on current page',connect:'{revision,from,to,label?} on current page',set_label:'{revision,id,label}',move:'{revision,id,dx,dy} in diagram units',add_page:'{revision,name}',select_page:'{revision,id}'},coordinates:'Diagram units. Read again after edits.'};
+    if(action === 'schema') return {actions:{...driveSchema,
+      'diagram-status':'Compact title, revision and pages, including large diagrams',
+      'begin-local-open':'{revision,name,size,sha256} Start a UTF-8 draw.io file upload; size in bytes, max 128 MiB',
+      'append-local-open':'{uploadId,offset,base64} Append a chunk, up to 2 MiB decoded; returns next byte offset',
+      'finish-local-open':'{uploadId} Verify hash and original revision and open the completed file',
+      'present-diagram':'{renderer:"2D"|"3D",layout:"Regular"|"Split",pageId?}',
+      'find-presentation-nodes':'{query} Search current presentation page for node IDs and exhibit filenames',
+      'show-node-exhibit':'{nodeId,filename?} Select a node and display its exhibit',
+      'presentation-status':'{} Read current presentation mode, selected node, filename and viewer',
+      read:'Returns current multipage draw.io XML, selected cell IDs and revision',add_shape:'{revision,label,x,y,width?,height?} on current page',connect:'{revision,from,to,label?} on current page',set_label:'{revision,id,label}',move:'{revision,id,dx,dy} in diagram units',add_page:'{revision,name}',select_page:'{revision,id}'},coordinates:'Diagram units. Read again after edits.'};
+    if(action==='diagram-status')return {title:ui.getCurrentFile()?.getTitle(),revision:await revision(),
+      pages:(ui.pages||[]).map(p=>({id:p.getId(),name:p.getName()}))};
+    if(action==='begin-local-open'){
+      if(input.revision!==await revision())throw Error('Diagram changed. Read diagram-status again.');
+      if(typeof input.name!=='string'||!input.name.toLowerCase().endsWith('.drawio')||
+        !Number.isSafeInteger(input.size)||input.size<1||input.size>128*1024*1024||
+        !/^[0-9a-f]{64}$/.test(input.sha256))throw Error('Invalid draw.io upload metadata');
+      upload={id:crypto.randomUUID(),name:input.name,size:input.size,hash:input.sha256,revision:input.revision,offset:0,chunks:[]};
+      return {uploadId:upload.id,offset:0};
+    }
+    if(action==='append-local-open'||action==='finish-local-open'){
+      if(!upload||input.uploadId!==upload.id)throw Error('Unknown upload');
+      if(action==='append-local-open'){
+        if(input.offset!==upload.offset)throw Error('Expected byte offset '+upload.offset);
+        if(typeof input.base64!=='string'||input.base64.length>2796204)throw Error('Invalid chunk');
+        const bytes=Uint8Array.from(atob(input.base64),c=>c.charCodeAt(0));
+        if(!bytes.length||bytes.length>2097152||upload.offset+bytes.length>upload.size)throw Error('Invalid chunk length');
+        upload.chunks.push(bytes);upload.offset+=bytes.length;return {offset:upload.offset};
+      }
+      if(upload.offset!==upload.size)throw Error('Incomplete file');
+      const bytes=await new Blob(upload.chunks).arrayBuffer();
+      const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+      if(digest!==upload.hash)throw Error('File checksum mismatch');
+      const data=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+      const doc=new DOMParser().parseFromString(data,'application/xml');
+      if(!['mxfile','mxGraphModel'].includes(doc.documentElement.nodeName))throw Error('Invalid draw.io XML');
+      if(upload.revision!==await revision())throw Error('The current diagram changed during upload.');
+      if(ui.getCurrentFile()?.isModified())throw Error('Save current edits before opening a different diagram.');
+      if(presentation?.active)presentation.close();
+      if(dialog.open)dialog.close();
+      ui.fileLoaded(new LocalFile(ui,data,upload.name));upload=null;
+      return {title:ui.getCurrentFile()?.getTitle(),sha256:digest};
+    }
+    if(action==='present-diagram'){
+      if(input.pageId&&ui.currentPage?.getId()!==input.pageId){
+        const page=ui.getPageById(input.pageId);if(!page)throw Error('Unknown page ID');
+        if(presentation?.active)presentation.close();ui.selectPage(page);
+      }
+      return (await startPresentation()).setMode(input.renderer,input.layout);
+    }
+    if(action==='presentation-status')return presentation?.active?presentation.state():{active:false};
+    if(action==='find-presentation-nodes'||action==='show-node-exhibit'){
+      if(!presentation?.active)throw Error('Start present-diagram first');
+      if(action==='find-presentation-nodes')return presentation.find(String(input.query||''));
+      return presentation.select(input.nodeId,input.filename);
+    }
     if(action === 'read') return {xml:xml(),pages:(ui.pages||[]).map(p=>({id:p.getId(),name:p.getName()})),currentPage:ui.currentPage?.getId(),selection:graph.getSelectionCells().map(c=>c.id),revision:await revision()};
     if(Object.hasOwn(driveSchema,action)){
       const allowed=action==='save-to-google-drive'?['revision','asNewFile','name']:action==='open-google-drive-project'?['revision','fileId']:[];
