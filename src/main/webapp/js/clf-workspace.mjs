@@ -23,6 +23,22 @@ export function attach(ui) {
     dialog.append(btn);
     return btn;
   }
+  const sheet=document.createElement('link');
+  sheet.rel='stylesheet';
+  sheet.href=new URL('./presentation/view.css',import.meta.url);
+  document.head.append(sheet);
+  button('Attach or manage node exhibits',async()=>{
+    const {exhibits}=await import('./presentation/view.mjs');
+    dialog.close();exhibits(ui);
+  });
+  async function startPresentation(){
+    const {present}=await import('./presentation/view.mjs');
+    if(dialog.open) dialog.close();
+    present(ui);
+  }
+  button('Present diagram',startPresentation);
+  const presentAction=ui.actions.get('presentationMode');
+  if(presentAction) presentAction.funct=startPresentation;
   const menu = document.createElement('button');
   menu.textContent = 'Workspace';
   menu.style.cssText = 'position:fixed;right:12px;bottom:32px;z-index:20;border:0;background:#174464;color:white;padding:8px 15px;border-radius:5px;cursor:pointer';
