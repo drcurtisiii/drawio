@@ -63,11 +63,24 @@ export function attach(ui) {
   }
   window.DiagramAgent = {execute};
   const client = createRelayClient({execute,onChange:s=>{status.textContent=s.on?'AI connection: '+s.status:'AI disconnected';}});
-  button('Copy AI connection prompt', async()=>{
+  async function copyAiPrompt(){
     const code=client.begin();
     const prompt='Connect to my open CLF Diagrams tab. Read '+location.origin+'/.well-known/agent.json and use session '+code+' at '+location.origin+'/api/agent. Start with schema, then read. Ask me what to draw or change.';
     try {await navigator.clipboard.writeText(prompt);status.textContent='Connection prompt copied.';} catch {window.prompt('Copy the connection prompt',prompt);}
-  });
+  }
+  button('Copy AI connection prompt',copyAiPrompt);
+  const aiPrompt=document.createElement('button');
+  aiPrompt.type='button';
+  aiPrompt.textContent='AI Prompt';
+  aiPrompt.title='Copy the connection prompt for an AI agent';
+  aiPrompt.style.cssText='border:1px solid #315c71;border-radius:5px;background:#174464;color:white;padding:4px 9px;margin:0 4px;cursor:pointer';
+  aiPrompt.onclick=async()=>{
+    await copyAiPrompt();
+    aiPrompt.textContent='AI prompt ready';
+    setTimeout(()=>{aiPrompt.textContent='AI Prompt';},1800);
+  };
+  (ui.menubar?.container || menu.parentNode).append(aiPrompt);
+  if(!ui.menubar?.container)aiPrompt.style.cssText+=';position:fixed;right:12px;bottom:72px;z-index:20';
   button('Disconnect AI',()=>client.stop());
 
   function offerInstall(){
@@ -218,7 +231,7 @@ export function attach(ui) {
       driveStatus.textContent='Google Drive · '+(state.connected?'Connected':state.configured?'Disconnected':'Configuration incomplete');
       connect.hidden=!state.configured||state.connected;
       disconnect.hidden=!state.connected;
-      saveButton.disabled=openButton.disabled=!state.connected;
+      saveButton.disabled=openButton.disabled=insertButton.disabled=!state.connected;
     }catch{driveStatus.textContent='Google Drive status unavailable';}
   }
   async function saveDrive(input){
@@ -253,10 +266,33 @@ export function attach(ui) {
     remember(ui.getCurrentFile(),selected);
     return selected;
   }
+  async function insertFromDrive(){
+    const target=ui.getCurrentFile(), page=ui.currentPage;
+    const files=await drive.list();
+    const id=await choose(files.map(f=>({id:f.id,label:f.name})),'Drive diagrams','Insert into current diagram');
+    const xml=await drive.open(id);
+    if(ui.getCurrentFile()!==target || ui.currentPage!==page)throw Error('The active diagram or page changed. Start the import again.');
+    const bounds=graph.getGraphBounds(),view=graph.view;
+    const x=graph.snap(Math.max(0,bounds.x/view.scale-view.translate.x)+4*graph.gridSize);
+    const y=graph.snap(Math.max(0,(bounds.y+bounds.height)/view.scale-view.translate.y)+4*graph.gridSize);
+    const cells=ui.importXml(xml,x,y,true,true);
+    if(cells?.length){
+      graph.setSelectionCells(cells);
+      graph.scrollCellToVisible(cells[0]);
+    }
+    dialog.close();
+  }
+  ui.showWorkspaceDriveImport=async()=>{
+    if(!dialog.open)dialog.showModal();
+    await refreshDrive();
+    if(insertButton.disabled){status.textContent='Connect Google Drive, then choose Insert into current diagram.';return;}
+    try{await insertFromDrive();}catch(error){if(error.name!=='AbortError')status.textContent=error.message;}
+  };
   const connect=button('Connect Google Drive',()=>window.open('/api/google/login','clf-drive','popup,width=540,height=700'));
   const disconnect=button('Disconnect Google Drive',async()=>{await drive.disconnect();await refreshDrive();});
   const saveButton=button('Save to Google Drive',()=>saveDrive());
   const openButton=button('Open from Google Drive',()=>openDrive());
+  const insertButton=button('Insert into current diagram',insertFromDrive);
   window.addEventListener('message',event=>{
     if(event.origin===location.origin && event.data?.type==='clf-diagrams-google')refreshDrive();
   });

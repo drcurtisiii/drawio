@@ -4500,23 +4500,10 @@
 				}, true);
 			};
 		
-			if (typeof(google) != 'undefined' && typeof(google.picker) != 'undefined')
+			if (editorUi.showWorkspaceDriveImport)
 			{
-				if (editorUi.drive != null)
-				{
-					// Requires special arguments for libraries and realtime
-					menu.addItem(mxResources.get('googleDrive') + '...', null, function()
-					{
-						pickFileFromService(editorUi.drive);
-					}, parent);
-				}
-				else if (editorUi.isModeEnabled(App.MODE_GOOGLE))
-				{
-					menu.addItem(mxResources.get('googleDrive') + ' (' + mxResources.get('loading') + '...)', null, function()
-					{
-						// do nothing
-					}, parent, null, false);
-				}
+				menu.addItem(mxResources.get('googleDrive') + '...', null,
+					editorUi.showWorkspaceDriveImport, parent);
 			}
 
 			if (editorUi.isModeReady(App.MODE_ONEDRIVE))
