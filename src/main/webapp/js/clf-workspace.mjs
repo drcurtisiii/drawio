@@ -180,26 +180,54 @@ export function attach(ui) {
     return {id:result?.id,revision:await revision()};
   }
   window.DiagramAgent = {execute};
-  const client = createRelayClient({execute,onChange:s=>{status.textContent=s.on?'AI connection: '+s.status:'AI disconnected';}});
+  // AI launcher: the button keeps its label; the status line beside it reports only what the relay client knows
+  // (relay-client states: off, connecting, listening, working, unreachable, refused, expired, plus its command count).
+  const aiBox=document.createElement('span'),aiPrompt=document.createElement('button'),aiStatus=document.createElement('output');
+  let copied=false,reached=false;
+  function aiLine(s){
+    if(!s.on){
+      if(s.status==='refused')return 'Connection failed: '+(s.detail||'refused');
+      if(s.status==='expired')return 'AI off — session expired';
+      return 'AI off — not listening';
+    }
+    if(s.status==='listening'||s.status==='working')reached=true;
+    if(s.status==='unreachable'){if(!reached)return 'Connection failed: relay unreachable — retrying';return s.detail&&s.detail!=='Reconnecting…'?'Connection failed: '+s.detail:'Connection lost — reconnecting…';}
+    if(s.status==='connecting')return 'Connecting…';
+    if(s.status==='working')return 'AI working…';
+    if(s.commands>0)return 'AI connected';
+    return copied?'Prompt copied — waiting for your AI':'Listening — waiting for your AI';
+  }
+  function renderAi(s){
+    const text=aiLine(s);
+    aiStatus.textContent=text;
+    aiStatus.className='clf-status'+(s.on&&(s.status==='listening'||s.status==='working')?' clf-ok':'');
+    aiPrompt.title=s.on?'AI is listening. Click to copy the connection prompt again.':'Copy the connection prompt for an AI agent';
+    aiPrompt.setAttribute('aria-pressed',String(!!s.on));
+  }
+  const client = createRelayClient({execute,onChange:s=>{
+    if(!s.on)copied=reached=false;
+    status.textContent=s.on?'AI connection: '+s.status:'AI disconnected';
+    renderAi(s);
+  }});
   async function copyAiPrompt(){
     const code=client.begin();
     const prompt='Connect to my open CLF Diagrams tab. Read '+location.origin+'/.well-known/agent.json and use session '+code+' at '+location.origin+'/api/agent. Start with schema, then read. Ask me what to draw or change.';
     try {await navigator.clipboard.writeText(prompt);status.textContent='Connection prompt copied.';} catch {window.prompt('Copy the connection prompt',prompt);}
+    copied=true;renderAi(client.state);
   }
   section('Work with your AI','Copy a one-time line for your own AI. It can then read and edit this open diagram until you disconnect.');
   button('Copy AI connection prompt',copyAiPrompt);
-  const aiPrompt=document.createElement('button');
+  aiBox.className='clf-ui clf-group';aiBox.style.cssText='margin:0 6px;vertical-align:middle;flex-wrap:wrap';
   aiPrompt.type='button';
   aiPrompt.textContent='AI Prompt';
-  aiPrompt.title='Copy the connection prompt for an AI agent';
-  aiPrompt.style.cssText='border:1px solid #102e3c;border-radius:7px;background:#102e3c;color:white;font-weight:600;padding:4px 10px;margin:0 4px;cursor:pointer';
-  aiPrompt.onclick=async()=>{
-    await copyAiPrompt();
-    aiPrompt.textContent='AI prompt ready';
-    setTimeout(()=>{aiPrompt.textContent='AI Prompt';},1800);
-  };
-  (ui.menubar?.container || menu.parentNode).append(aiPrompt);
-  if(!ui.menubar?.container)aiPrompt.style.cssText+=';position:fixed;right:12px;bottom:72px;z-index:20';
+  aiPrompt.className='clf-primary clf-small';
+  aiStatus.setAttribute('role','status');aiStatus.setAttribute('aria-live','polite');
+  aiStatus.style.cssText='max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+  aiPrompt.onclick=()=>copyAiPrompt().catch(err=>{status.textContent=err.message;});
+  aiBox.append(aiPrompt,aiStatus);
+  renderAi(client.state);
+  (ui.menubar?.container || menu.parentNode).append(aiBox);
+  if(!ui.menubar?.container)aiBox.style.cssText+=';position:fixed;right:12px;bottom:72px;z-index:20';
   button('Disconnect AI',()=>client.stop());
 
   function offerInstall(){
