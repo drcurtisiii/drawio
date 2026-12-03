@@ -1,6 +1,7 @@
 """Exercise legacy PDF markup and whole-file serialization in a disposable Chromium editor."""
 import base64
 import sys
+from pathlib import Path
 
 import fitz
 from playwright.sync_api import sync_playwright
@@ -13,7 +14,7 @@ def exercise(page, base):
         route.fulfill(response=response, body=source)
     page.route('**/js/bootstrap.js*', capture)
     page.goto(base + '/?mode=device&splash=0')
-    page.wait_for_function('window.testEditor')
+    page.wait_for_function('window.testEditor && testEditor.getCurrentFile()')
     pdf = fitz.open()
     for text in ('First page', 'Second page'):
         pdf.new_page().insert_text((30, 60), text)
@@ -31,12 +32,12 @@ def exercise(page, base):
           const g=testEditor.editor.graph,c=g.model.getCell('a');
           return ['clfExhibits','clfExhibitAnnotations'].map(k=>JSON.parse(g.getAttributeForCell(c,k,'[]')));
         }""")
-    def present():
+    def present(node='a', exhibit='1'):
         btn('Workspace').click()
         btn('Present diagram').click()
         btn('2D (S)').click()
-        page.get_by_label('Diagram node', exact=True).select_option('a')
-        page.get_by_label('Exhibit', exact=True).select_option('1')
+        page.get_by_label('Diagram node', exact=True).select_option(node)
+        page.get_by_label('Exhibit', exact=True).select_option(exhibit)
     present()
     btn('Mark up PDF').click()
     btn('Next page').click()
@@ -64,6 +65,46 @@ def exercise(page, base):
     btn('Next page').click(); ink.wait_for()
     assert state()==[files, marks]
     assert ink.evaluate("(c)=>c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i)=>i%4===3&&v>0)")
+    if len(sys.argv)>2:
+        folder=Path(sys.argv[2])
+        page.screenshot(path=folder/'Marked PDF light.png')
+        btn('Exit presentation').click()
+        page.get_by_text('Extras',exact=True).click()
+        page.get_by_text('Appearance',exact=True).hover()
+        page.get_by_text('Dark',exact=True).click()
+        present();btn('Next page').click();ink.wait_for()
+        page.screenshot(path=folder/'Marked PDF dark.png')
+    btn('Exit presentation').click()
+    clone_id=page.evaluate("""()=>{
+      const g=testEditor.editor.graph,c=g.model.getCell('a');
+      const copy=g.moveCells([c],200,50,true)[0];
+      const exhibits=JSON.parse(g.getAttributeForCell(copy,'clfExhibits','[]')).reverse();
+      exhibits[0].name='Renamed opinion.pdf';
+      g.setAttributeForCell(copy,'clfExhibits',JSON.stringify(exhibits));
+      return copy.id;
+    }""")
+    present(clone_id,'0')
+    btn('Next page').click();ink.wait_for()
+    assert ink.evaluate("(c)=>c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i)=>i%4===3&&v>0)")
+    btn('Clear page').click()
+    assert state()==[files,marks]
+    btn('Exit presentation').click()
+    def inject(records):
+        page.evaluate("""rows=>{
+          const g=testEditor.editor.graph;
+          g.setAttributeForCell(g.model.getCell('a'),'clfExhibitAnnotations',JSON.stringify(rows));
+        }""",records)
+    for bad in ([dict(marks[0],strokes=[{'w':30,'p':[-1,100]}])], marks*2):
+        inject(bad);present()
+        assert page.get_by_text('Invalid exhibit markup.',exact=True).is_visible()
+        assert state()==[files,bad]
+        btn('Exit presentation').click()
+    full=[dict(marks[0],strokes=[{'w':30,'p':[10,10]}]*500)]
+    inject(full);present();btn('Next page').click();ink.wait_for();btn('Pen').click()
+    ink.click(position={'x':20,'y':20})
+    assert page.get_by_text('This page already has 500 strokes.',exact=True).is_visible()
+    assert state()==[files,full]
+    btn('Exit presentation').click();inject(marks);present();btn('Next page').click();ink.wait_for()
     btn('Undo stroke').click()
     assert not state()[1]
     print('Legacy IDs, duplicate filenames, page-two stroke, clear/undo, PDF bytes and whole-file reopen passed.')
