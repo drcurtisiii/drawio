@@ -1,6 +1,6 @@
 import * as T from './three.mjs';
 
-let pipeScale=1;
+let pipeScale=Math.exp(.33);
 
 function color(value,fallback){return value&&CSS.supports('color',value)?value:fallback;}
 function bodyGeometry(n,depth){
@@ -22,9 +22,8 @@ export function makeCamera(host,width,height,nodes,edges){
   const renderer=new T.WebGLRenderer({antialias:true});
   renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setClearColor(0xe4edf2);
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(45,1,.1,1e8);
-  const labels=new T.CSS3DRenderer(),labelScene=new T.Scene();
-  labels.domElement.style.cssText='position:absolute;inset:0;pointer-events:none;overflow:hidden';
-  host.append(renderer.domElement,labels.domElement);
+  host.append(renderer.domElement);
+  const decals=[];
   const controls=new T.OrbitControls(camera,renderer.domElement);
   scene.add(new T.HemisphereLight(0xffffff,0x738797,1.65));
   const sun=new T.DirectionalLight(0xffffff,2.1);sun.position.set(-2,4,6);scene.add(sun);
@@ -33,10 +32,32 @@ export function makeCamera(host,width,height,nodes,edges){
   function material(c){if(!materials.has(c))materials.set(c,new T.MeshStandardMaterial({color:c,roughness:.7}));return materials.get(c);}
   function label(text,w,h,position,style={}){
     if(!text)return;
-    const e=document.createElement('div');e.textContent=text;
-    e.style.cssText='box-sizing:border-box;display:grid;align-content:center;white-space:pre-wrap;overflow:hidden;overflow-wrap:anywhere;padding:3px;pointer-events:none;font-family:Arial,sans-serif;line-height:1.12;';
-    Object.assign(e.style,{width:w+'px',height:h+'px',fontSize:(Number(style.fontSize)||12)+'px',color:color(style.fontColor,'#162532'),textAlign:style.align||'center',fontWeight:Number(style.fontStyle)&1?'bold':'normal'});
-    const obj=new T.CSS3DObject(e);e.style.pointerEvents='none';obj.position.copy(position);labelScene.add(obj);
+    const canvas=document.createElement('canvas');
+    const scale=Math.min(3,4096/w,4096/h);
+    canvas.width=Math.max(1,Math.ceil(w*scale));canvas.height=Math.max(1,Math.ceil(h*scale));
+    const ctx=canvas.getContext('2d');ctx.scale(scale,scale);
+    const size=Number(style.fontSize)||12;
+    ctx.font=((Number(style.fontStyle)&1)?'bold ':'')+size+'px Arial';
+    ctx.fillStyle=color(style.fontColor,'#162532');ctx.textBaseline='middle';
+    ctx.textAlign=style.align||'center';
+    const lines=[];
+    for(const paragraph of text.split('\n')){
+      let line='';
+      for(const word of paragraph.split(/\s+/)){
+        if(line&&ctx.measureText(line+' '+word).width>w-6){lines.push(line);line='';}
+        line+=(line?' ':'')+word;
+      }
+      lines.push(line);
+    }
+    const x=ctx.textAlign==='left'?3:ctx.textAlign==='right'?w-3:w/2;
+    lines.forEach((line,i)=>ctx.fillText(line,x,h/2+(i-(lines.length-1)/2)*size*1.12));
+    return decal(canvas,w,h,position);
+  }
+  function decal(canvas,w,h,position){
+    const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+    const material=new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,toneMapped:false});
+    const mesh=new T.Mesh(new T.PlaneGeometry(w,h),material);
+    mesh.position.copy(position);scene.add(mesh);decals.push(mesh);return mesh;
   }
   const pipes=[],joints=[];
   for(const edge of edges){
@@ -53,15 +74,20 @@ export function makeCamera(host,width,height,nodes,edges){
     if(edge.label&&edge.labelPoint)label(edge.label,160,36,point(edge.labelPoint.x,edge.labelPoint.y,4),edge.style);
   }
   for(const n of nodes){
-    const depth=4*Math.max(6,Math.min(28,Math.min(n.w,n.h)*.22));
+    const depth=80;
     const front=new T.MeshStandardMaterial({color:color(n.style.fillColor,'#edf4fa'),roughness:.8});
     const side=material(color(n.style.strokeColor,'#536e80'));
     const mesh=new T.Mesh(bodyGeometry(n,depth),[front,side]);
     mesh.position.copy(point(n.x+n.w/2,n.y+n.h/2,-depth/2));
     mesh.rotation.z=-(Number(n.style.rotation)||0)*Math.PI/180;mesh.userData.node=n;
     scene.add(mesh);pickable.push(mesh);items.set(n.id,{mesh,front,depth});
-    label(n.label,n.w,n.h,point(n.x+n.w/2,n.y+n.h/2,depth/2+.15),n.style);
-    if(n.label)labelScene.children.at(-1).rotation.z=mesh.rotation.z;
+    const face=label(n.label,n.w,n.h,point(n.x+n.w/2,n.y+n.h/2,depth/2+.15),n.style);
+    if(face)face.rotation.z=mesh.rotation.z;
+    if(n.badge){
+      const mark=decal(n.badge,n.badgeSize,n.badgeSize,new T.Vector3());
+      mesh.add(mark);mark.position.set(n.w/2-n.badgeSize/2,n.h/2+n.badgeSize/2,depth+.2);
+      items.get(n.id).mark=mark;
+    }
   }
   // One reusable frame: four rails parallel to each local axis.
   const railGeometry=new T.CylinderGeometry(1,1,1,8);
@@ -89,9 +115,9 @@ export function makeCamera(host,width,height,nodes,edges){
     }
   }
   const ray=new T.Raycaster();let focused=null;
-  function render(){renderer.render(scene,camera);labels.render(labelScene,camera);}
+  function render(){renderer.render(scene,camera);}
   function resize(){const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;
-    camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h);labels.setSize(w,h);render();}
+    camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h);render();}
   function fit(){const span=Math.max(height,width/camera.aspect,50);controls.target.set(0,0,0);
     camera.position.set(.20,-.40,1).normalize().multiplyScalar(span*1.55);controls.update();render();}
   function focus(n,frame=false){
@@ -120,7 +146,7 @@ export function makeCamera(host,width,height,nodes,edges){
   }
   renderer.domElement.addEventListener('wheel',adjustPipes,{capture:true,passive:false});
   controls.addEventListener('change',render);resize();fit();
-  return {resize,fit,zoom,pick,focus,status:()=>({orbitNode:focused,solids:items.size,connectors:edges.length}),
-    dispose(){renderer.domElement.removeEventListener('wheel',adjustPipes,true);outline(null);railGeometry.dispose();railMaterial.dispose();controls.dispose();scene.traverse(o=>o.geometry?.dispose());for(const v of materials.values())v.dispose();
+  return {refreshBadge(id){const mark=items.get(id)?.mark;if(mark){mark.material.map.needsUpdate=true;render();}},resize,fit,zoom,pick,focus,status:()=>({orbitNode:focused,solids:items.size,connectors:edges.length}),
+    dispose(){renderer.domElement.removeEventListener('wheel',adjustPipes,true);outline(null);for(const m of decals){m.material.map.dispose();m.material.dispose();}railGeometry.dispose();railMaterial.dispose();controls.dispose();scene.traverse(o=>o.geometry?.dispose());for(const v of materials.values())v.dispose();
       for(const v of items.values())v.front.dispose();renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
 }

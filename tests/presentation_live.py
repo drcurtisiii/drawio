@@ -38,6 +38,7 @@ with sync_playwright() as playwright:
         {'name':'First.txt','mimeType':'text/plain','buffer':b'First exhibit'},
         {'name':'Second.png','mimeType':'image/png','buffer':b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=')}])
     page.locator('dialog[open]').get_by_text('Second.png',exact=False).first.wait_for()
+    btn('Use as thumbnail').click()
     btn('Done').click()
     geom = """() => ['fixture-a','fixture-b','fixture-edge'].map(id=>JSON.stringify(testEditor.editor.graph.model.getCell(id).geometry))"""
     before = page.evaluate(geom)
@@ -55,6 +56,13 @@ with sync_playwright() as playwright:
     btn('Open exhibit').click()
     exhibit.select_option('1')
     verify()
+    btn('Close exhibit').click()
+    def double_node(mode):
+        if mode=='2D':
+            page.locator('.projection svg').get_by_text('Evidence node',exact=True).first.dblclick(force=True)
+        else:
+            box=page.locator('.stage').bounding_box()
+            page.mouse.dblclick(box['x']+box['width']/2,box['y']+box['height']/2)
     for mode in ['2D','3D']:
         renderer.select_option(mode)
         if mode=='3D':
@@ -62,8 +70,7 @@ with sync_playwright() as playwright:
             assert page.locator('canvas').last.evaluate("(c)=>!!c.getContext('webgl2')")
             stage=page.locator('.stage').bounding_box()
             x,y=stage['x']+20,stage['y']+20
-            overlay=page.locator('.projection canvas + div > div').first
-            def transform(): return overlay.evaluate('(e)=>e.innerHTML.match(/matrix3d\\([^)]+\\)/)?.[0]')
+            def transform(): return page.locator('.projection canvas').screenshot()
             orig=transform()
             for key in ['left','right']:
                 page.mouse.move(x,y);page.mouse.down(button=key);page.mouse.move(x+70,y+40,steps=6);page.mouse.up(button=key)
@@ -71,9 +78,14 @@ with sync_playwright() as playwright:
                 orig=transform()
             page.mouse.wheel(0,100);page.wait_for_timeout(150);assert transform()!=orig
             btn('Fit').click()
-        if not exhibit.is_visible(): btn('Open exhibit').click()
+            node.select_option('fixture-a')
+        double_node(mode)
+        assert page.locator('.exhibit-dialog').is_visible()
         verify()
+        btn('Close exhibit').click()
         layout.select_option('Split')
+        double_node(mode)
+        assert not page.locator('.exhibit-dialog').is_visible()
         verify()
         divider=page.get_by_role('separator')
         for target in [840,360,0,1199]:
@@ -84,7 +96,7 @@ with sync_playwright() as playwright:
             page.wait_for_function('(w)=>Math.abs(document.querySelector(".clf-present .stage").clientWidth-w)<3',arg=expected,timeout=3000)
             verify()
         divider.focus();page.keyboard.press('ArrowLeft');verify()
-        layout.select_option('Regular');btn('Open exhibit').click();verify()
+        layout.select_option('Regular');btn('Open exhibit').click();verify();btn('Close exhibit').click()
         print(mode,'regular and split verified',flush=True)
     renderer.select_option('2D');layout.select_option('Split')
     node.select_option('fixture-b');assert page.get_by_text('No exhibits attached.').is_visible()

@@ -1,3 +1,4 @@
+import {badge,canPreview,thumbnail} from './markers.mjs';
 import {planRoutes} from './routes.mjs';
 
 let proportion=50;
@@ -19,7 +20,7 @@ export function exhibits(ui){
   function save(data){g.setAttributeForCell(c,'clfExhibits',JSON.stringify(data));draw();}
   function draw(){list.replaceChildren();const all=files(g,c);
     all.forEach((f,i)=>{const row=el('p',list,f.name+' ');
-      button(row,f.preview?'Preview selected':'Use as preview',()=>save(all.map((v,j)=>({...v,preview:i===j}))));
+      if(canPreview(f)||f.preview)button(row,f.preview?'Use paperclip':'Use as thumbnail',()=>save(all.map((v,j)=>({...v,preview:!f.preview&&i===j}))));
       button(row,'Remove',()=>save(all.filter((_,j)=>i!==j)));});}
   input.onchange=async()=>{input.disabled=true;try{
     const added=await Promise.all([...input.files].map(async f=>({name:f.name,type:f.type||'application/octet-stream',data:await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(f);})})));
@@ -46,9 +47,30 @@ export function present(ui,switchPage){
   const flat=el('div',stage),space=el('div',stage);flat.className='projection';space.className='projection';space.hidden=true;
   const flatSvg=document.importNode(svg,true);flat.append(flatSvg);
   let selected=nodes.find(n=>n.cell===graph.getSelectionCell()),index=0,split=false,three=false,modal=false,camera,loading,flatZoom=1,dx=0,dy=0,activeUrl,shown='',returnFocus;
+  for(const n of nodes){
+    const all=files(graph,n.cell);if(!all.length)continue;
+    const preview=all.find(f=>f.preview&&canPreview(f));
+    const size=Math.max(12,Math.min(preview?40:20,n.w/3,n.h/2));
+    n.badgeSize=size;n.badge=badge();
+    const mark=document.createElementNS('http://www.w3.org/2000/svg','image');
+    mark.setAttribute('aria-label',all.length+' attached exhibit'+(all.length===1?'':'s'));
+    mark.setAttribute('x',n.x+n.w-size);mark.setAttribute('y',n.y-size);
+    mark.setAttribute('width',size);mark.setAttribute('height',size);
+    if(Number(n.style.rotation))mark.setAttribute('transform','rotate('+Number(n.style.rotation)+' '+(n.x+n.w/2)+' '+(n.y+n.h/2)+')');
+    mark.setAttribute('href',n.badge.toDataURL());flatSvg.append(mark);
+    if(preview)thumbnail(preview).then(img=>{
+      if(!d.open)return;
+      const ctx=n.badge.getContext('2d'),k=92/Math.max(img.width,img.height);
+      ctx.fillStyle='white';ctx.fillRect(0,0,96,96);
+      ctx.drawImage(img,(96-img.width*k)/2,(96-img.height*k)/2,img.width*k,img.height*k);
+      mark.setAttribute('href',n.badge.toDataURL());camera?.refreshBadge(n.id);
+    }).catch(()=>{ /* Keep the paperclip for unreadable media. */ });
+  }
   const divider=el('div',body);divider.className='grip';divider.tabIndex=0;divider.setAttribute('role','separator');divider.setAttribute('aria-label','Resize diagram and exhibit');divider.setAttribute('aria-orientation','vertical');
   for(const [key,val] of [['min',15],['max',85]])divider.setAttribute('aria-value'+key,val);
   const panel=el('section',body),heading=el('strong',panel),fileList=el('select',panel),media=el('div',panel);panel.className='exhibit';media.className='media';fileList.ariaLabel='Exhibit';
+  const viewer=el('dialog',d);viewer.className='exhibit-dialog';viewer.ariaLabel='Node exhibits';
+  viewer.oncancel=e=>{e.preventDefault();close.click();};
   const close=button(panel,'Close exhibit',()=>{modal=false;layout();returnFocus?.focus();});
   const tab=el('select',toolbar);tab.ariaLabel='Diagram tab';
   for(const page of ui.pages||[])tab.add(new Option(page.getName(),page.getId()));
@@ -111,7 +133,10 @@ export function present(ui,switchPage){
     flatSvg.style.cssText='position:absolute;left:50%;top:50%;transform:translate(calc(-50% + '+dx+'px),calc(-50% + '+dy+'px)) scale('+s+');';
     camera?.resize();}
   function ratio(p){proportion=Math.min(85,Math.max(15,p));body.style.setProperty('--ratio',proportion+'%');divider.setAttribute('aria-valuenow',String(Math.round(proportion)));}
-  function layout(){body.classList.toggle('split',split);divider.hidden=!split;panel.hidden=!split&&!modal;close.hidden=split;open.hidden=split;display();resize();}
+  function layout(){
+    if(modal&&!split){if(panel.parentNode!==viewer)viewer.append(panel);if(!viewer.open)viewer.showModal();}
+    else{if(viewer.open)viewer.close();if(panel.parentNode!==body)body.append(panel);}
+    body.classList.toggle('split',split);divider.hidden=!split;panel.hidden=!split&&!modal;close.hidden=split;open.hidden=split;display();resize();}
   arrangement.onchange=()=>{split=arrangement.value==='Split';modal=false;layout();};
   renderer.onchange=async()=>{three=renderer.value==='3D';space.hidden=!three;flat.hidden=three;resize();
     if(three&&!camera&&!loading){loading=true;try{const {makeCamera}=await import('./camera.mjs');const c=await makeCamera(space,W,H,nodes,edges);if(!d.open)c.dispose();else {camera=c;camera.focus(selected,true);}}
@@ -125,10 +150,17 @@ export function present(ui,switchPage){
   stage.addEventListener('pointerdown',e=>{if(e.button===0){start=[e.clientX,e.clientY,dx,dy];if(!three)stage.setPointerCapture(e.pointerId);}});
   stage.onpointermove=e=>{if(start&&!three){dx=start[2]+e.clientX-start[0];dy=start[3]+e.clientY-start[1];resize();}};
   stage.onpointercancel=()=>{start=null;};
+  let lastHit;
   stage.onpointerup=e=>{if(!start)return;const moved=Math.hypot(e.clientX-start[0],e.clientY-start[1]);start=null;if(moved>4)return;
-    if(three){const hit=camera?.pick(e.clientX,e.clientY);if(hit)choose(hit);return;}
+    if(lastHit&&e.timeStamp-lastHit.time<550&&Math.hypot(e.clientX-lastHit.x,e.clientY-lastHit.y)<5&&lastHit.node===selected){
+      lastHit=null;
+      if(!split&&current().length){returnFocus=stage;modal=true;layout();fileList.focus();}
+      return;
+    }
+    function hit(n){if(n){choose(n);lastHit={time:e.timeStamp,x:e.clientX,y:e.clientY,node:n};}else lastHit=null;}
+    if(three){hit(camera?.pick(e.clientX,e.clientY));return;}
     const r=flatSvg.getBoundingClientRect(),p=[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height];
-    if(!p)return;const n=nodes.filter(n=>p[0]>=n.x&&p[0]<=n.x+n.w&&p[1]>=n.y&&p[1]<=n.y+n.h).sort((a,b)=>a.w*a.h-b.w*b.h)[0];if(n)choose(n);};
+    if(!p)return;const n=nodes.filter(n=>p[0]>=n.x&&p[0]<=n.x+n.w&&p[1]>=n.y&&p[1]<=n.y+n.h).sort((a,b)=>a.w*a.h-b.w*b.h)[0];hit(n);};
   stage.addEventListener('wheel',e=>{if(!three){e.preventDefault();if(e.shiftKey){dx-=e.deltaY;resize();}else zoom(e.deltaY<0?1.1:1/1.1);}},{passive:false});
   stage.onkeydown=e=>{if(three&&['ArrowLeft','ArrowRight'].includes(e.key))navigate(e.key==='ArrowLeft'?'previous':'next');else if(e.key==='Home')fit();else if(['+','=','-'].includes(e.key))zoom(e.key==='-'?1/1.2:1.2);else if(!three&&e.key.startsWith('Arrow')){dx+=({ArrowLeft:32,ArrowRight:-32}[e.key]||0);dy+=({ArrowUp:32,ArrowDown:-32}[e.key]||0);resize();}else return;e.preventDefault();};
   d.oncancel=e=>{if(modal){e.preventDefault();close.click();}};
