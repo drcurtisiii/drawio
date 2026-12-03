@@ -7,7 +7,7 @@
   --clf-ink:#102e3c;
   --clf-text:#193442;
   --clf-line:#dce4e4;
-  --clf-muted:#617880;
+  --clf-muted:#526b75; /* Timeline Studio uses #617880; darkened so small text clears 4.5:1 on white and on draw.io's grey menubar */
   --clf-teal:#126c69;
   --clf-gold:#b98e52;
   --clf-focus:#dfa852;
@@ -21,7 +21,7 @@
   --clf-primary-ink:#fff;
   --clf-primary-hover:#205266;
   --clf-page:#f4f6f5;
-  --clf-body:#6b838e;
+  --clf-body:#526b75;
   --clf-link:#276872;
   --clf-close:#66808a;
   --clf-dialog-border:#d8e4e5;
