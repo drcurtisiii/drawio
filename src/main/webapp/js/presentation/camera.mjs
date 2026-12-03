@@ -66,18 +66,20 @@ export function makeCamera(host,width,height,nodes,edges){
   function outline(item,n){
     for(const rail of rails)rail.removeFromParent();
     if(!item)return;
-    const radius=Math.max(1.3,Math.min(4,Math.min(n.w,n.h)*.035));
+    const radius=Math.max(.75,Math.min(2.4,Math.min(n.w,n.h)*.021));
     const lengths=[Math.max(1,n.w),Math.max(1,n.h),item.depth];
+    // Place the rails outside the node face to keep edge-aligned labels clear.
+    const frameLengths=lengths.map(length=>length+2*radius);
     let index=0;
     for(let axis=0;axis<3;axis++){
       const a=(axis+1)%3,b=(axis+2)%3;
       for(const signA of [-1,1])for(const signB of [-1,1]){
         const rail=rails[index++];
         rail.position.set(0,0,item.depth/2);
-        rail.position.setComponent(a,rail.position.getComponent(a)+signA*lengths[a]/2);
-        rail.position.setComponent(b,rail.position.getComponent(b)+signB*lengths[b]/2);
+        rail.position.setComponent(a,rail.position.getComponent(a)+signA*frameLengths[a]/2);
+        rail.position.setComponent(b,rail.position.getComponent(b)+signB*frameLengths[b]/2);
         rail.rotation.set(axis===2?Math.PI/2:0,0,axis===0?Math.PI/2:0);
-        rail.scale.set(radius,lengths[axis]+radius,radius);
+        rail.scale.set(radius,frameLengths[axis]+radius,radius);
         item.mesh.add(rail);
       }
     }
