@@ -193,7 +193,10 @@ export function attach(ui) {
   window.DiagramAgent = {execute};
   // AI launcher: the button keeps its label; the status line beside it reports only what the relay client knows
   // (relay-client states: off, connecting, listening, working, unreachable, refused, expired, plus its command count).
-  const aiBox=document.createElement('span'),aiPrompt=document.createElement('button'),aiStatus=document.createElement('output');
+  // The launcher looks and behaves like the one in CLF Timeline Studio: a pill with the agent icon that turns green while
+  // listening (click starts and copies the prompt, click again stops), plus a Prompt button to copy the line again.
+  const aiBox=document.createElement('span'),aiButton=document.createElement('button'),aiLabel=document.createElement('span'),
+    aiPrompt=document.createElement('button'),aiStatus=document.createElement('output');
   let copied=false,reached=false;
   function aiLine(s){
     if(!s.on){
@@ -212,8 +215,12 @@ export function attach(ui) {
     const text=aiLine(s);
     aiStatus.textContent=text;
     aiStatus.className='clf-status'+(s.on&&(s.status==='listening'||s.status==='working')?' clf-ok':'');
-    aiPrompt.title=s.on?'AI is listening. Click to copy the connection prompt again.':'Copy the connection prompt for an AI agent';
-    aiPrompt.setAttribute('aria-pressed',String(!!s.on));
+    aiButton.classList.toggle('clf-listening',!!s.on);
+    aiButton.setAttribute('aria-pressed',String(!!s.on));
+    aiButton.setAttribute('aria-label',s.on?'AI on — stop listening':'Work with your AI');
+    aiButton.title=s.on?'AI is listening. Click to stop.':'Turn AI on and copy a line to paste into your AI';
+    aiLabel.textContent=s.on?'AI on':'Work with your AI';
+    aiPrompt.hidden=!s.on;
   }
   const client = createRelayClient({execute,onChange:s=>{
     if(!s.on)copied=reached=false;
@@ -228,14 +235,17 @@ export function attach(ui) {
   }
   section('Work with your AI','Copy a one-time line for your own AI. It can then read and edit this open diagram until you disconnect.');
   button('Copy AI connection prompt',copyAiPrompt);
-  aiBox.className='clf-ui clf-group';aiBox.style.cssText='margin:0 6px;vertical-align:middle;flex-wrap:wrap';
-  aiPrompt.type='button';
-  aiPrompt.textContent='AI Prompt';
-  aiPrompt.className='clf-primary clf-small';
+  aiBox.className='clf-ui clf-ai';
+  const aiIcon=document.createElement('img');
+  aiIcon.src=new URL('../images/clf-agent-icon.png',import.meta.url);aiIcon.alt='';aiIcon.width=aiIcon.height=26;
+  aiButton.type=aiPrompt.type='button';
+  aiButton.className='clf-ai-button';aiButton.append(aiIcon,aiLabel);
+  aiPrompt.textContent='Prompt';aiPrompt.className='clf-small';aiPrompt.title='Copy the line for this listening session';
   aiStatus.setAttribute('role','status');aiStatus.setAttribute('aria-live','polite');
-  aiStatus.style.cssText='max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
-  aiPrompt.onclick=()=>copyAiPrompt().catch(err=>{status.textContent=err.message;});
-  aiBox.append(aiPrompt,aiStatus);
+  const aiFail=err=>{status.textContent=err.message;};
+  aiButton.onclick=()=>{if(client.state.on)client.stop();else copyAiPrompt().catch(aiFail);};
+  aiPrompt.onclick=()=>copyAiPrompt().catch(aiFail);
+  aiBox.append(aiButton,aiPrompt,aiStatus);
   renderAi(client.state);
   (ui.menubar?.container || menu.parentNode).append(aiBox);
   if(!ui.menubar?.container)aiBox.style.cssText+=';position:fixed;right:12px;bottom:72px;z-index:20';
@@ -276,7 +286,7 @@ export function attach(ui) {
     return name;
   }
   section('Synced folder on this computer','Save the diagram and a dated version into a Dropbox folder you pick. Desktop Chrome or Edge only.');
-  button('Save version to a synced Dropbox folder',async()=>{
+  const syncSave=button('Save version to a synced Dropbox folder',async()=>{
     const dir=await directory(),file=ui.getCurrentFile(),previous=synced?.file===file?synced:null;
     const overwrite=await saveChoice(previous)==='overwrite';
     const name=overwrite?previous.name:differentName(projectName(),previous),data=xml();
@@ -298,7 +308,7 @@ export function attach(ui) {
     const title=document.createElement('h3'),foot=document.createElement('div');
     pick.className='clf-ui clf-dialog';title.textContent='Choose from '+label;select.style.width='100%';select.setAttribute('aria-label',label);
     foot.className='clf-actions';ok.className='clf-primary';ok.type=cancel.type='button';
-    ok.textContent=verb;cancel.textContent='Cancel';foot.append(cancel,ok);pick.append(title,select,foot);dialog.append(pick);
+    ok.textContent=verb;cancel.textContent='Cancel';foot.append(cancel,ok);pick.append(title,select,foot);document.body.append(pick);
     const answer=await new Promise(resolve=>{ok.onclick=()=>pick.close('open');cancel.onclick=()=>pick.close();pick.onclose=()=>resolve(pick.returnValue==='open'?select.value:null);pick.showModal();});
     pick.remove();if(!answer)throw new DOMException('Cancelled','AbortError');return answer;
   }
@@ -325,7 +335,7 @@ export function attach(ui) {
     return data;
   }
   section('Firm Dropbox','Save to the firm database and keep every earlier version. Needs the workspace key.');
-  button('Save to firm Dropbox',async()=>{
+  const dbSave=button('Save to firm Dropbox',async()=>{
     const file=ui.getCurrentFile();
     const previous=opened?.file===file?opened:null;
     const overwrite=await saveChoice(previous)==='overwrite';
@@ -334,7 +344,7 @@ export function attach(ui) {
     const data=await db('save',{name,rev,xml:xml()});
     opened={name,rev:data.rev,file};status.textContent='Saved '+name+' to firm Dropbox.';noteSaved(file,'firm Dropbox',name);
   });
-  button('Open from firm Dropbox',async()=>{
+  const dbOpen=button('Open from firm Dropbox',async()=>{
     const list=await db('list');
     const name=await choose(list.items.map(i=>({id:i.name,label:i.name})),'diagrams');
     const versions=await db('versions',{name});
@@ -471,7 +481,7 @@ export function attach(ui) {
   const portable=section('Portable copy and install','Download one HTML file that opens the diagram offline, or install CLF Diagrams as an app.');
   const attachments=document.createElement('input');attachments.type='file';attachments.multiple=true;
   const label=document.createElement('label');label.textContent='Attachments for portable HTML ';label.append(attachments);portable.insertBefore(label,group);
-  button('Download portable HTML',async()=>{
+  const htmlSave=button('Download portable HTML',async()=>{
     const r=await fetch('/js/viewer-static.min.js');if(!r.ok)throw Error('Viewer download failed.');
     const viewer=await new Promise(async(resolve,reject)=>{try{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(new Blob([await r.text()],{type:'text/javascript'}));}catch(error){reject(error);}}),box=document.createElement('div');box.className='mxgraph';
     box.setAttribute('data-mxgraph',JSON.stringify({xml:xml(),toolbar:'pages zoom layers',resize:true,nav:true}));
@@ -487,4 +497,62 @@ export function attach(ui) {
   status.setAttribute('role','status');status.className='clf-muted';status.style.display='block';dialog.append(status);
   group=document.createElement('div');group.className='clf-actions';dialog.append(group);
   button('Close',()=>dialog.close());
+
+  // Quick buttons in the free space right of the menus. Each one runs the same handler as its Workspace button.
+  async function openLocalFile(){
+    const input=document.createElement('input');input.type='file';input.accept='.drawio,.xml';
+    const file=await new Promise(resolve=>{input.onchange=()=>resolve(input.files[0]);input.oncancel=()=>resolve(null);input.click();});
+    if(!file)return;
+    const data=await file.text(),root=new DOMParser().parseFromString(data,'application/xml').documentElement.nodeName;
+    if(!['mxfile','mxGraphModel'].includes(root))throw Error('That is not a draw.io diagram file.');
+    await restore(data,file.name);
+  }
+  function quickDialog(title,options){
+    const d=document.createElement('dialog'),x=document.createElement('button'),eye=document.createElement('div'),h=document.createElement('h2');
+    d.className='clf-ui clf-dialog clf-quick';
+    x.type='button';x.className='clf-close';x.textContent='×';x.setAttribute('aria-label','Close');x.onclick=()=>d.close();
+    eye.className='clf-eyebrow';eye.textContent='CLF Diagrams';h.textContent=title;d.append(x,eye,h);
+    for(const [label,help,run] of options){
+      const b=document.createElement('button'),name=document.createElement('strong'),note=document.createElement('span');
+      b.type='button';b.className='clf-choice';name.textContent=label;note.textContent=help;b.append(name,note);
+      b.onclick=async()=>{
+        d.close();
+        try{status.textContent='';await run();}catch(err){if(err.name!=='AbortError')status.textContent=err.message;}
+      };
+      d.append(b);
+    }
+    d.onclose=()=>d.remove();document.body.append(d);d.showModal();
+  }
+  const bar=ui.menubar?.container;
+  if(bar){
+    const quick=document.createElement('span');
+    quick.className='clf-ui clf-topbar';
+    const add=(label,title,run)=>{const b=document.createElement('button');b.type='button';b.className='clf-small';b.textContent=label;b.title=title;b.onclick=run;quick.append(b);return b;};
+    add('Present','Present this diagram with its exhibits',()=>startPresentation().catch(err=>{status.textContent=err.message;})).classList.add('clf-primary');
+    add('Save as','Save this diagram somewhere',()=>quickDialog('Save as',[
+      ['Portable HTML file','Download one HTML file that opens the diagram offline.',()=>htmlSave.click()],
+      ['Firm Dropbox','Save to the firm database and keep every earlier version.',()=>dbSave.click()],
+      ['Google Drive','Save to your own Google Drive.',()=>showDrivePicker(saveButton)],
+      ['Synced folder on this computer','Save the diagram and a dated version into a Dropbox folder you pick.',()=>syncSave.click()]]));
+    add('Load','Open a diagram',()=>quickDialog('Load',[
+      ['File on this computer','Open a .drawio file from this computer.',openLocalFile],
+      ['Firm Dropbox','Open a diagram and version from the firm database.',()=>dbOpen.click()],
+      ['Google Drive','Open a diagram this app saved to your Google Drive.',()=>showDrivePicker(openButton)]]));
+    bar.insertBefore(quick,bar.querySelector('.geStatus'));
+  }
+  // Messages normally show inside the Workspace dialog. When it is closed, show them as a toast instead.
+  const toast=document.createElement('div');let toastTimer;
+  toast.className='clf-ui clf-toast';toast.setAttribute('role','status');toast.hidden=true;document.body.append(toast);
+  new MutationObserver(()=>{
+    if(dialog.open||!status.textContent)return;
+    toast.textContent=status.textContent;toast.hidden=false;
+    clearTimeout(toastTimer);toastTimer=setTimeout(()=>{toast.hidden=true;},5000);
+  }).observe(status,{childList:true,characterData:true,subtree:true});
+  // A click on the dimmed area outside one of our dialogs closes it, the same as its close button.
+  // Both the press and the release must be outside, so dragging a text selection out of a dialog does not close it.
+  let pressedOutside=null;
+  const outside=(d,e)=>{const r=d.getBoundingClientRect();return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom;};
+  const ours=e=>e.target instanceof HTMLDialogElement&&e.target.open&&e.target.matches('.clf-dialog,.exhibit-dialog')&&outside(e.target,e)?e.target:null;
+  document.addEventListener('pointerdown',e=>{pressedOutside=ours(e);},true);
+  document.addEventListener('click',e=>{const d=ours(e);if(d&&d===pressedOutside)d.close();pressedOutside=null;},true);
 }

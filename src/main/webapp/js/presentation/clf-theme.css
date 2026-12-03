@@ -160,6 +160,27 @@ button.clf-ui.clf-launcher{
   font-size:12px;padding:10px 16px;box-shadow:0 4px 15px #173c5222;
 }
 
+/* Quick buttons in draw.io's menu row: <span class="clf-ui clf-topbar"> */
+.clf-ui.clf-topbar{display:inline-flex;align-items:center;gap:6px;margin:0 8px 0 14px;flex:0 0 auto;line-height:1.2}
+.clf-ui.clf-topbar button{font-size:11px;padding:5px 11px;border-radius:5px;white-space:nowrap}
+
+/* AI launcher, the same pill as CLF Timeline Studio: <span class="clf-ui clf-ai"> */
+.clf-ui.clf-ai{display:inline-flex;align-items:center;gap:6px;margin:0 16px 0 8px;flex:0 1 auto;min-width:0;line-height:1.2}
+.clf-ui .clf-ai-button{display:inline-flex;align-items:center;gap:7px;padding:0 11px 0 0;border-radius:30px;font-size:10px;white-space:nowrap;flex:0 0 auto;box-shadow:0 2px 8px #173c5222}
+.clf-ui .clf-ai-button img{width:26px;height:26px;border-radius:50%;display:block}
+.clf-ui .clf-ai-button.clf-listening,.clf-ui .clf-ai-button.clf-listening:hover{background:#29894b;color:#fff;border-color:#237a41;box-shadow:0 0 0 3px #29894b30}
+.clf-ui .clf-ai-button.clf-listening span::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#d7ffe0;margin-right:6px;animation:clf-ai-pulse 1.6s ease-in-out infinite}
+.clf-ui.clf-ai .clf-status{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:inline-block}
+.clf-ui.clf-ai .clf-status::before{display:inline-block;margin-right:6px;vertical-align:middle}
+@keyframes clf-ai-pulse{0%,100%{opacity:1}50%{opacity:.3}}
+@media(prefers-reduced-motion:reduce){.clf-ui .clf-ai-button.clf-listening span::before{animation:none}}
+
+/* Choice list in the small Save as / Load dialogs */
+dialog.clf-ui.clf-dialog.clf-quick{width:440px}
+.clf-ui button.clf-choice{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;text-align:left;margin:8px 0;padding:13px 15px}
+.clf-ui button.clf-choice span{font-weight:400;font-size:12px;color:var(--clf-body)}
+.clf-ui[hidden]{display:none!important}
+
 @media(max-width:650px){
   dialog.clf-ui.clf-dialog{padding:32px 20px}
   .clf-ui.clf-dialog h2{font-size:27px}
