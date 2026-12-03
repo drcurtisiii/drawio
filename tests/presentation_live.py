@@ -79,6 +79,23 @@ with sync_playwright() as playwright:
             page.mouse.wheel(0,100);page.wait_for_timeout(150);assert transform()!=orig
             btn('Fit').click()
             node.select_option('fixture-a')
+        page.evaluate("""async()=>{
+          const run=(action,input)=>DiagramAgent.execute({action,input});
+          const revision=(await run('diagram-status')).revision;
+          const nodeId='fixture-a';
+          const cleared=await run('set-node-thumbnail',{revision,nodeId,filename:null});
+          const marker=document.querySelector('svg image[aria-label="2 attached exhibits"]');
+          const small=Number(marker.getAttribute('width'));
+          for(const invalid of [{revision,filename:'Second.png'},{revision:cleared.revision,filename:'First.txt'}]){
+            let rejected=false;
+            try{await run('set-node-thumbnail',{nodeId,...invalid});}catch{rejected=true;}
+            if(!rejected)throw Error('Invalid thumbnail edit accepted');
+          }
+          await run('set-node-thumbnail',{revision:cleared.revision,nodeId,filename:'Second.png'});
+          if(Number(marker.getAttribute('width'))<=small)throw Error('Marker size did not update');
+          const g=testEditor.editor.graph,files=JSON.parse(g.getAttributeForCell(g.model.getCell(nodeId),'clfExhibits','[]'));
+          if(files[0].preview||!files[1].preview)throw Error('Wrong preview flag');
+        }""")
         double_node(mode)
         assert page.locator('.exhibit-dialog').is_visible()
         verify()

@@ -1,3 +1,4 @@
+import {canPreview} from './presentation/markers.mjs';
 import {driveClient} from './clf-drive.mjs';
 import {createRelayClient} from './diagram-relay.mjs';
 
@@ -68,6 +69,7 @@ export function attach(ui) {
       'present-diagram':'{renderer:"2D"|"3D",layout:"Regular"|"Split",pageId?}',
       'navigate-presentation':'{direction: previous|next|next-fork} Move within the active tab',
       'find-presentation-nodes':'{query} Search current presentation page for node IDs and exhibit filenames',
+      'set-node-thumbnail':'{revision,nodeId,filename} Set a unique image, PDF or MP4 exhibit filename on the current page; null clears the thumbnail. Returns the new revision. Save to persist.',
       'show-node-exhibit':'{nodeId,filename?} Select a node and display its exhibit',
       'presentation-status':'{} Read current presentation mode, selected node, filename and viewer',
       read:'Returns current multipage draw.io XML, selected cell IDs and revision',add_shape:'{revision,label,x,y,width?,height?} on current page',connect:'{revision,from,to,label?} on current page',set_label:'{revision,id,label}',move:'{revision,id,dx,dy} in diagram units',add_page:'{revision,name}',select_page:'{revision,id}'},coordinates:'Diagram units. Read again after edits.'};
@@ -123,6 +125,21 @@ export function attach(ui) {
       if(input.revision!==await revision())throw Error('Diagram changed. Read it again.');
       if(action==='save-to-google-drive')return saveDrive(input);
       return openDrive(input.fileId,input.revision);
+    }
+    if(action==='set-node-thumbnail'){
+      const {nodeId,filename}=input;
+      if(typeof nodeId!=='string'||(filename!==null&&typeof filename!=='string'))throw Error('Specify a nodeId and a filename or null.');
+      if(input.revision!==await revision())throw Error('Diagram changed. Read diagram-status again.');
+      const node=model.getCell(nodeId);
+      if(!node||!model.isVertex(node))throw Error('Unknown node on current page.');
+      const all=JSON.parse(graph.getAttributeForCell(node,'clfExhibits','[]'));
+      const matches=all.filter(file=>file.name===filename);
+      if(filename!==null&&(matches.length!==1||!canPreview(matches[0])))throw Error('Choose one uniquely named image, PDF or MP4 attached to this node.');
+      if(all.some(file=>Boolean(file.preview)!==(file===matches[0]))){
+        graph.setAttributeForCell(node,'clfExhibits',JSON.stringify(all.map(file=>({...file,preview:file===matches[0]}))));
+        if(presentation?.active)presentation.refreshMarker(nodeId);
+      }
+      return {nodeId,filename,revision:await revision()};
     }
     if(input.revision !== await revision()) throw Error('Diagram changed. Read it again.');
     const cell = id => {const c=model.getCell(id); if(!c)throw Error('Unknown cell'); return c;};

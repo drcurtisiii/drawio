@@ -146,7 +146,13 @@ export function makeCamera(host,width,height,nodes,edges){
   }
   renderer.domElement.addEventListener('wheel',adjustPipes,{capture:true,passive:false});
   controls.addEventListener('change',render);resize();fit();
-  return {refreshBadge(id){const mark=items.get(id)?.mark;if(mark){mark.material.map.needsUpdate=true;render();}},resize,fit,zoom,pick,focus,status:()=>({orbitNode:focused,solids:items.size,connectors:edges.length}),
+  return {refreshBadge(n){
+    const mark=items.get(n.id)?.mark;if(!mark)return;
+    const scale=n.badgeSize/mark.geometry.parameters.width;
+    mark.scale.set(scale,scale,1);
+    mark.position.x=n.w/2-n.badgeSize/2;mark.position.y=n.h/2+n.badgeSize/2;
+    mark.material.map.image=n.badge;mark.material.map.needsUpdate=true;render();
+  },resize,fit,zoom,pick,focus,status:()=>({orbitNode:focused,solids:items.size,connectors:edges.length}),
     dispose(){renderer.domElement.removeEventListener('wheel',adjustPipes,true);outline(null);for(const m of decals){m.material.map.dispose();m.material.dispose();}railGeometry.dispose();railMaterial.dispose();controls.dispose();scene.traverse(o=>o.geometry?.dispose());for(const v of materials.values())v.dispose();
       for(const v of items.values())v.front.dispose();renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
 }

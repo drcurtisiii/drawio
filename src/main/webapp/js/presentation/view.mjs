@@ -47,25 +47,28 @@ export function present(ui,switchPage){
   const flat=el('div',stage),space=el('div',stage);flat.className='projection';space.className='projection';space.hidden=true;
   const flatSvg=document.importNode(svg,true);flat.append(flatSvg);
   let selected=nodes.find(n=>n.cell===graph.getSelectionCell()),index=0,split=false,three=false,modal=false,camera,loading,flatZoom=1,dx=0,dy=0,activeUrl,shown='',returnFocus;
-  for(const n of nodes){
-    const all=files(graph,n.cell);if(!all.length)continue;
+  function updateMarker(n){
+    const all=files(graph,n.cell);if(!all.length)return;
     const preview=all.find(f=>f.preview&&canPreview(f));
     const size=Math.max(12,Math.min(preview?40:20,n.w/3,n.h/2));
     n.badgeSize=size;n.badge=badge();
-    const mark=document.createElementNS('http://www.w3.org/2000/svg','image');
+    const mark=n.mark||=document.createElementNS('http://www.w3.org/2000/svg','image');
     mark.setAttribute('aria-label',all.length+' attached exhibit'+(all.length===1?'':'s'));
     mark.setAttribute('x',n.x+n.w-size);mark.setAttribute('y',n.y-size);
     mark.setAttribute('width',size);mark.setAttribute('height',size);
     if(Number(n.style.rotation))mark.setAttribute('transform','rotate('+Number(n.style.rotation)+' '+(n.x+n.w/2)+' '+(n.y+n.h/2)+')');
     mark.setAttribute('href',n.badge.toDataURL());flatSvg.append(mark);
+    camera?.refreshBadge(n);
+    const canvas=n.badge;
     if(preview)thumbnail(preview).then(img=>{
-      if(!d.open)return;
+      if(!d.open||canvas!==n.badge)return;
       const ctx=n.badge.getContext('2d'),k=92/Math.max(img.width,img.height);
       ctx.fillStyle='white';ctx.fillRect(0,0,96,96);
       ctx.drawImage(img,(96-img.width*k)/2,(96-img.height*k)/2,img.width*k,img.height*k);
-      mark.setAttribute('href',n.badge.toDataURL());camera?.refreshBadge(n.id);
+      mark.setAttribute('href',n.badge.toDataURL());camera?.refreshBadge(n);
     }).catch(()=>{ /* Keep the paperclip for unreadable media. */ });
   }
+  nodes.forEach(updateMarker);
   const divider=el('div',body);divider.className='grip';divider.tabIndex=0;divider.setAttribute('role','separator');divider.setAttribute('aria-label','Resize diagram and exhibit');divider.setAttribute('aria-orientation','vertical');
   for(const [key,val] of [['min',15],['max',85]])divider.setAttribute('aria-value'+key,val);
   const panel=el('section',body),heading=el('strong',panel),fileList=el('select',panel),media=el('div',panel);panel.className='exhibit';media.className='media';fileList.ariaLabel='Exhibit';
@@ -173,6 +176,7 @@ export function present(ui,switchPage){
       exhibit:exhibit?.name,viewer:panel.hidden?null:media.firstElementChild?.tagName.toLowerCase()};
   }
   return {
+    refreshMarker(id){const node=nodes.find(n=>n.id===id);if(node)updateMarker(node);},
     get active(){return d.open;},state,navigate,close:()=>d.close(),
     async setMode(render,layoutName){
       if(!['2D','3D'].includes(render)||!['Regular','Split'].includes(layoutName))throw Error('Invalid presentation mode');
