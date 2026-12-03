@@ -17,7 +17,18 @@ export function attach(ui) {
   eyebrow.className = 'clf-eyebrow';eyebrow.textContent = 'CLF Diagrams';
   const heading = document.createElement('h2');
   heading.textContent = 'Diagram workspace';
-  dialog.append(closeCorner, eyebrow, heading);
+  // Where this diagram was last saved from the Workspace since the page loaded. Kept in memory only, so it never claims a save it did not see.
+  const savedLine = document.createElement('p');
+  savedLine.className = 'clf-saved';savedLine.setAttribute('role','status');
+  let lastSaved;
+  function showSaved() {
+    const s = lastSaved?.file === ui.getCurrentFile() ? lastSaved : null;
+    savedLine.textContent = s ? 'Last saved to '+s.where+' as '+s.name+' at '+s.at.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})+'.'
+      : 'Not saved from this workspace since the page loaded.';
+  }
+  function noteSaved(file, where, name) {lastSaved = {file, where, name, at:new Date()};showSaved();}
+  showSaved();
+  dialog.append(closeCorner, eyebrow, heading, savedLine);
   document.body.append(dialog);
   // Buttons go into the row of the section opened most recently.
   let group = dialog;
@@ -277,7 +288,7 @@ export function attach(ui) {
     await write(history,new Date().toISOString().replaceAll(':','-')+'-'+crypto.randomUUID().slice(0,8)+'.drawio',data);
     await write(dir,name+'.drawio',data);
     synced={file,name};
-    status.textContent='Diagram and version saved in '+dir.name;
+    status.textContent='Diagram and version saved in '+dir.name;noteSaved(file,'the synced folder '+dir.name,name+'.drawio');
   });
   async function choose(items,label,verb='Open'){
     if(!items.length)throw Error('No '+label+' available.');
@@ -321,7 +332,7 @@ export function attach(ui) {
     const name=overwrite?previous.name:differentName(projectName(),previous);
     const rev=overwrite?previous.rev:undefined;
     const data=await db('save',{name,rev,xml:xml()});
-    opened={name,rev:data.rev,file};status.textContent='Saved '+name+' to firm Dropbox.';
+    opened={name,rev:data.rev,file};status.textContent='Saved '+name+' to firm Dropbox.';noteSaved(file,'firm Dropbox',name);
   });
   button('Open from firm Dropbox',async()=>{
     const list=await db('list');
@@ -378,7 +389,7 @@ export function attach(ui) {
     const key=storageKey(file);
     if(key)try{localStorage.setItem(key,JSON.stringify(record));}catch{}
   }
-  function showWorkspace(){dialog.showModal();refreshDrive();}
+  function showWorkspace(){showSaved();dialog.showModal();refreshDrive();}
   async function refreshDrive(){
     try{
       const state=await drive.status();
@@ -405,7 +416,7 @@ export function attach(ui) {
       if(input && input.revision!==await revision())throw Error('Diagram changed. Read it again.');
       const saved=await drive.save(name,xml(),overwrite?previous.id:null);
       if(ui.getCurrentFile()===file)remember(file,saved);
-      status.textContent='Saved '+saved.name+' to Google Drive.';
+      status.textContent='Saved '+saved.name+' to Google Drive.';noteSaved(file,'Google Drive',saved.name);
       return saved;
     }finally{savingDrive=false;}
   }
