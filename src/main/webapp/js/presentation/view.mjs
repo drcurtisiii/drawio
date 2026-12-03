@@ -1,3 +1,4 @@
+import {pdfViewer,removeExhibit} from './pdf.js';
 import {badge,canPreview,thumbnail} from './markers.mjs';
 import {planRoutes} from './routes.mjs';
 
@@ -27,9 +28,9 @@ export function exhibits(ui){
     all.forEach((f,i)=>{const row=el('div',list);row.className='clf-list-row';el('span',row,f.name).title=f.name;
       const actions=el('span',row);
       if(canPreview(f)||f.preview)button(actions,f.preview?'Use paperclip':'Use as thumbnail',()=>save(all.map((v,j)=>({...v,preview:!f.preview&&i===j})))).className='clf-small';
-      actions.append(' ');button(actions,'Remove',()=>save(all.filter((_,j)=>i!==j))).className='clf-small clf-danger';});}
+      actions.append(' ');button(actions,'Remove',()=>{try{removeExhibit(g,c,i);draw();}catch(e){message.textContent=e.message;}}).className='clf-small clf-danger';});}
   async function add(picked){input.disabled=true;message.textContent='';try{
-    const added=await Promise.all([...picked].map(async f=>({name:f.name,type:f.type||'application/octet-stream',data:await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(f);})})));
+    const added=await Promise.all([...picked].map(async f=>({id:crypto.randomUUID(),name:f.name,type:f.type||'application/octet-stream',data:await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(f);})})));
     save([...files(g,c),...added]);input.value='';
   }catch(err){message.textContent=err.message;}finally{input.disabled=false;}}
   input.onchange=()=>add(input.files);
@@ -136,7 +137,8 @@ export function present(ui,switchPage){
   const zoomIn=button(zooms,'＋',()=>zoom(1.2));zoomIn.ariaLabel=zoomIn.title='Zoom in';
   button(toolbar,'Exit presentation',()=>d.close()).className='clf-quiet';
   function current(){return selected?files(graph,selected.cell):[];}
-  function clear(){media.querySelectorAll('video,audio').forEach(v=>v.pause());media.replaceChildren();if(activeUrl)URL.revokeObjectURL(activeUrl);activeUrl=null;shown='';}
+  let closePdf;
+  function clear(){closePdf?.();closePdf=null;media.querySelectorAll('video,audio').forEach(v=>v.pause());media.replaceChildren();if(activeUrl)URL.revokeObjectURL(activeUrl);activeUrl=null;shown='';}
   function display(){
     const all=current(),file=all[index];
     heading.textContent=selected?name(graph,selected.cell):'Select a node';
@@ -148,7 +150,7 @@ export function present(ui,switchPage){
     if(!file){media.textContent=selected?'No exhibits attached.':'Select a diagram node to see its exhibits.';return;}
     activeUrl=urlOf(file);
     let v;
-    if(file.type==='application/pdf'){v=el('iframe',media);v.title=file.name;}
+    if(file.type==='application/pdf'){closePdf=pdfViewer(media,ui,selected.cell,index,file,activeUrl);return;}
     else if(file.type.startsWith('image/')){v=el('img',media);v.alt=file.name;}
     else if(/^(video|audio)\//.test(file.type)){v=el(file.type.split('/')[0],media);v.controls=true;}
     else{v=el('a',media,'Download '+file.name);v.href=activeUrl;v.download=file.name;return;}
@@ -205,7 +207,7 @@ export function present(ui,switchPage){
   function state(){
     const exhibit=current()[index];
     return {active:d.open,renderer:renderer.value,layout:arrangement.value,nodeId:selected?.id,pageId:ui.currentPage?.getId(),tree:routes[routeIndex()]?.tree,branch:routes[routeIndex()]?.branch,...(three?camera?.status():{}),
-      exhibit:exhibit?.name,viewer:panel.hidden?null:media.firstElementChild?.tagName.toLowerCase()};
+      exhibit:exhibit?.name,viewer:panel.hidden?null:(media.querySelector('iframe, .pdf-pages canvas')||media.firstElementChild)?.tagName.toLowerCase()};
   }
   return {
     refreshMarker(id){const node=nodes.find(n=>n.id===id);if(node)updateMarker(node);},

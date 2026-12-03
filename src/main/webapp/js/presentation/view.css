@@ -13,7 +13,7 @@
 /* The diagram keeps the text defaults it had before the shared theme, so authored labels do not reflow. */
 .clf-present .projection{position:absolute;inset:0;overflow:hidden;font:15px system-ui;line-height:normal;color:#183246}
 .clf-present .split .stage{flex:0 0 calc(var(--ratio) - 6px)}
-.clf-present .grip{width:12px;cursor:col-resize;touch-action:none;background:linear-gradient(to right,#a9b9c2 40%,#405a69 40% 60%,#a9b9c2 60%)}
+.clf-present .grip{width:12px;cursor:col-resize;touch-action:none;background:linear-gradient(to right,var(--clf-border) 40%,var(--clf-muted) 40% 60%,var(--clf-border) 60%)}
 .clf-present .exhibit{background:var(--clf-surface);padding:.75rem;display:flex;flex-direction:column;gap:.6rem;min-width:0;flex:1}
 .clf-present .exhibit>strong{font-family:var(--clf-serif);font-size:20px;font-weight:400;letter-spacing:-.3px}
 .clf-present .exhibit>select{padding:6px 8px;font-size:12px}
@@ -29,3 +29,10 @@
 .clf-present .exhibit-dialog .exhibit{height:100%;box-sizing:border-box}
 .clf-present .exhibit-dialog::backdrop{background:#0d293970}
 .clf-present .projection>svg{overflow:visible}
+
+.clf-present .media:has(.pdf-tools){display:flex;flex-direction:column}
+.clf-present .pdf-tools{flex-wrap:wrap;align-items:center;gap:.25rem}
+.clf-present .pdf-pages{flex:1;overflow:auto;min-height:0}
+.clf-present .pdf-sheet{position:relative;margin:auto}
+.clf-present .pdf-sheet canvas{width:100%;height:auto;display:block}
+.clf-present .pdf-sheet .pdf-ink{position:absolute;inset:0}
