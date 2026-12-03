@@ -17,7 +17,7 @@ with sync_playwright() as playwright:
         route.fulfill(response=response, body=source.replace('module.attach(ui)', 'module.attach(ui); window.testEditor=ui'))
     page.route('**/js/bootstrap.js*', capture)
     page.goto(base + '/?mode=device&splash=0', wait_until='domcontentloaded', timeout=90000)
-    page.wait_for_function('window.testEditor', timeout=90000)
+    page.wait_for_function('window.testEditor && testEditor.getCurrentFile()', timeout=90000)
     page.wait_for_timeout(1200)
     page.evaluate("""() => {
       const g=testEditor.editor.graph, parent=g.getDefaultParent();
