@@ -1,5 +1,6 @@
 import {canPreview} from './presentation/markers.mjs';
 import {driveClient} from './clf-drive.mjs';
+import {recovery} from './clf-recovery.mjs';
 import {createRelayClient} from './diagram-relay.mjs';
 
 export function attach(ui) {
@@ -26,7 +27,8 @@ export function attach(ui) {
     savedLine.textContent = s ? 'Last saved to '+s.where+' as '+s.name+' at '+s.at.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})+'.'
       : 'Not saved from this workspace since the page loaded.';
   }
-  function noteSaved(file, where, name) {lastSaved = {file, where, name, at:new Date()};showSaved();}
+  let afterSave = () => {};
+  function noteSaved(file, where, name) {lastSaved = {file, where, name, at:new Date()};showSaved();afterSave();}
   showSaved();
   dialog.append(closeCorner, eyebrow, heading, savedLine);
   document.body.append(dialog);
@@ -93,7 +95,10 @@ export function attach(ui) {
     const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(xml()));
     return Array.from(new Uint8Array(bytes), n=>n.toString(16).padStart(2,'0')).join('');
   }
+  // True while a diagram opened from a share link is on screen. Nothing may change it, and no AI may be connected to it.
+  let viewOnly = false;
   async function execute({action,input={}}) {
+    if(viewOnly)throw Error('This is a shared, view-only diagram.');
     if(action === 'schema') return {actions:{...driveSchema,
       'diagram-status':'Compact title, revision and pages, including large diagrams',
       'begin-local-open':'{revision,name,size,sha256} Start a UTF-8 draw.io file upload; size in bytes, max 128 MiB',
@@ -151,12 +156,13 @@ export function attach(ui) {
     }
     if(action === 'read') return {xml:xml(),pages:(ui.pages||[]).map(p=>({id:p.getId(),name:p.getName()})),currentPage:ui.currentPage?.getId(),selection:graph.getSelectionCells().map(c=>c.id),revision:await revision()};
     if(Object.hasOwn(driveSchema,action)){
-      const allowed=action==='save-to-google-drive'?['revision','asNewFile','name']:action==='open-google-drive-project'?['revision','fileId']:[];
+      const allowed=action==='save-to-google-drive'?['revision','asNewFile','name']:action==='open-google-drive-project'?['revision','fileId']:action==='share-view-only-link'?['revision']:[];
       if(Object.keys(input).some(key=>!allowed.includes(key)))throw Error('Unexpected command field.');
       if(action==='google-drive-status')return drive.status();
       if(action==='list-google-drive-projects')return drive.list();
       if(input.revision!==await revision())throw Error('Diagram changed. Read it again.');
       if(action==='save-to-google-drive')return saveDrive(input);
+      if(action==='share-view-only-link'){const made=await shareDrive();return {shared:true,expiresAt:made.expiresAt,note:'The link is on the user\'s screen for them to copy. It is not sent through this connection.'};}
       return openDrive(input.fileId,input.revision);
     }
     if(action==='set-node-thumbnail'){
@@ -228,6 +234,7 @@ export function attach(ui) {
     renderAi(s);
   }});
   async function copyAiPrompt(){
+    if(viewOnly)throw Error('A shared diagram is view only. Save a copy to work on it with your AI.');
     const code=client.begin();
     const prompt='Connect to my open CLF Diagrams tab. Read '+location.origin+'/.well-known/agent.json and use session '+code+' at '+location.origin+'/api/agent. Start with schema, then read. Ask me what to draw or change.';
     try {await navigator.clipboard.writeText(prompt);status.textContent='Connection prompt copied.';} catch {window.prompt('Copy the connection prompt',prompt);}
@@ -375,14 +382,15 @@ export function attach(ui) {
     'google-drive-status':'{}',
     'list-google-drive-projects':'{}',
     'save-to-google-drive':'{revision,name?,asNewFile?} First save requires name. For a repeat save choose false to overwrite or true plus a new name.',
-    'open-google-drive-project':'{revision,fileId} Opens a listed diagram with user confirmation.'
+    'open-google-drive-project':'{revision,fileId} Opens a listed diagram with user confirmation.',
+    'share-view-only-link':"{revision} With user confirmation, puts a copy in the user's own Drive that anyone with the link can view, and shows the user the link."
   };
   const driveSection=section('Google Drive','Save to and open from your own Google Drive. This app sees only the diagrams it saved there.');
   const driveStatus=document.createElement('p');
   driveStatus.setAttribute('role','status');
   driveStatus.className='clf-status';
   driveSection.insertBefore(driveStatus,group);
-  let activeDrive, savingDrive=false;
+  let activeDrive, savingDrive=false, account='';
   function storageKey(file){
     const firstPage=ui.pages?.[0]?.getId();
     if(!file || !firstPage)return null;
@@ -403,12 +411,70 @@ export function attach(ui) {
   async function refreshDrive(){
     try{
       const state=await drive.status();
-      driveStatus.textContent='Google Drive · '+(state.connected?'Connected':state.configured?'Disconnected':'Configuration incomplete');
+      account=state.connected?state.email||'':'';
+      driveStatus.textContent='Google Drive · '+(state.connected?'Connected'+(state.email?' as '+state.email:''):state.configured?'Disconnected':'Configuration incomplete');
       driveStatus.classList.toggle('clf-ok',!!state.connected);
       connect.hidden=!state.configured||state.connected;
       disconnect.hidden=!state.connected;
-      saveButton.disabled=openButton.disabled=insertButton.disabled=!state.connected;
+      saveButton.disabled=openButton.disabled=insertButton.disabled=copyButton.disabled=!state.connected;
+      shareButton.disabled=!state.connected||!state.sharing;
+      shareButton.title=state.connected&&!state.sharing?'Share links are not set up on this site yet.':'';
+      return state;
     }catch{driveStatus.textContent='Google Drive status unavailable';}
+  }
+  // Share: a copy of the diagram as it is now goes into CLF Diagrams / Shared in the person's own Drive, readable by link.
+  const shareKey=file=>{const k=storageKey(file);return k&&k.replace('clf-drive:','clf-share:');};
+  async function shareDrive(){
+    const file=ui.getCurrentFile(),key=shareKey(file);
+    let before=null;try{before=key&&JSON.parse(localStorage.getItem(key));}catch{}
+    if(!window.confirm((before?'Update the shared copy of this diagram?':'Share this diagram by link?')+' Anyone who has the link can view the diagram and its exhibits without signing in. They cannot change it.'))throw new DOMException('Cancelled','AbortError');
+    const name=(previousDrive(file)?.name||file?.getTitle()||'Diagram').replace(/\.drawio$/i,'')+'.drawio';
+    status.textContent='Sharing…';
+    const made=await drive.share(name,xml(),before?.id);
+    const link=new URL('/',location.origin);link.searchParams.set('share',made.token);
+    if(key)try{localStorage.setItem(key,JSON.stringify({id:made.id}));}catch{}
+    status.textContent='Shared copy is in CLF Diagrams › Shared in your Google Drive.';
+    const result={...made,link:link.href};
+    showShare(result,key);
+    return result;
+  }
+  function showShare(made,key){
+    const d=document.createElement('dialog'),x=document.createElement('button'),eye=document.createElement('div'),h=document.createElement('h2'),
+      text=document.createElement('p'),box=document.createElement('input'),row=document.createElement('div'),copy=document.createElement('button'),stop=document.createElement('button'),note=document.createElement('output');
+    d.className='clf-ui clf-dialog clf-quick';
+    x.type=copy.type=stop.type='button';x.className='clf-close';x.textContent='×';x.setAttribute('aria-label','Close');x.onclick=()=>d.close();
+    eye.className='clf-eyebrow';eye.textContent='CLF Diagrams';h.textContent='View-only link';
+    text.textContent='Anyone with this link can view this diagram and its exhibits, without signing in, until '+new Date(made.expiresAt).toLocaleDateString()+' or until you stop sharing. It shows the diagram as it is now; share again to update it. The copy is in CLF Diagrams › Shared in your Google Drive.';
+    box.readOnly=true;box.value=made.link;box.style.width='100%';box.setAttribute('aria-label','Share link');box.onfocus=()=>box.select();
+    row.className='clf-actions';copy.className='clf-primary';copy.textContent='Copy link';stop.textContent='Stop sharing';
+    note.className='clf-status';note.setAttribute('role','status');note.style.display='block';
+    copy.onclick=async()=>{try{await navigator.clipboard.writeText(made.link);note.textContent='Link copied.';}catch{box.select();note.textContent='Press Ctrl+C to copy the selected link.';}};
+    stop.onclick=async()=>{
+      if(!window.confirm('Stop sharing? The link stops working and the shared copy moves to your Google Drive trash. Your own diagram is not touched.'))return;
+      try{await drive.unshare(made.id);if(key)localStorage.removeItem(key);note.textContent='Sharing stopped. The link no longer opens the diagram.';copy.disabled=stop.disabled=true;}
+      catch(err){note.textContent=err.message;}
+    };
+    row.append(stop,copy);d.append(x,eye,h,text,box,note,row);d.onclose=()=>d.remove();document.body.append(d);d.showModal();
+  }
+  // Copies diagrams from the firm Dropbox into the person's own Drive. Each copy is read back and compared before it counts.
+  async function copyFromDropbox(){
+    const list=await db('list');
+    if(!list.items.length)throw Error('There are no diagrams in the firm Dropbox.');
+    const pick=await choose([{id:'*',label:'All '+list.items.length+' diagrams'},...list.items.map(i=>({id:'='+i.name,label:i.name}))],'firm Dropbox diagrams','Copy to my Google Drive');
+    const names=pick==='*'?list.items.map(i=>i.name):[pick.slice(1)];
+    const have=new Set((await drive.list()).map(f=>f.name.toLowerCase()));
+    let copied=0;const skipped=[],failed=[];
+    for(const name of names){
+      status.textContent='Copying '+(copied+skipped.length+failed.length+1)+' of '+names.length+': '+name;
+      if(have.has((name+'.drawio').toLowerCase())){skipped.push(name);continue;}
+      try{
+        const data=await db('open',{name});
+        const saved=await drive.save(name+'.drawio',data.xml,null);
+        if(await drive.open(saved.id)!==data.xml)throw Error('The copy did not read back the same.');
+        copied++;have.add((name+'.drawio').toLowerCase());
+      }catch(err){if(err.name==='AbortError')throw err;failed.push(name+' ('+err.message+')');}
+    }
+    status.textContent='Copied '+copied+', skipped '+skipped.length+' already in your Drive, failed '+failed.length+'.'+(failed.length?' Failed: '+failed.join('; ')+'.':'')+' The newest version of each was copied; earlier versions stay in the firm Dropbox. Nothing was removed from Dropbox.';
   }
   async function saveDrive(input){
     if(savingDrive)throw Error('A Drive save is already in progress.');
@@ -470,10 +536,12 @@ export function attach(ui) {
   ui.showWorkspaceDriveOpen=()=>showDrivePicker(openButton);
   ui.showWorkspaceDriveImport=()=>showDrivePicker(insertButton);
   const connect=button('Connect Google Drive',()=>window.open('/api/google/login','clf-drive','popup,width=540,height=700'));
-  const disconnect=button('Disconnect Google Drive',async()=>{await drive.disconnect();await refreshDrive();});
+  const disconnect=button('Disconnect Google Drive',async()=>{await drive.disconnect();await keep?.clearAll().catch(()=>{});await refreshDrive();});
   const saveButton=button('Save to Google Drive',()=>saveDrive());
   const openButton=button('Open from Google Drive',()=>openDrive());
   const insertButton=button('Insert into current diagram',insertFromDrive);
+  const shareButton=button('Share view-only link',()=>shareDrive());
+  const copyButton=button('Copy firm Dropbox diagrams to my Google Drive',copyFromDropbox);
   window.addEventListener('message',event=>{
     if(event.origin===location.origin && event.data?.type==='clf-diagrams-google')refreshDrive();
   });
@@ -524,6 +592,7 @@ export function attach(ui) {
     d.onclose=()=>d.remove();document.body.append(d);d.showModal();
   }
   const bar=ui.menubar?.container;
+  let quickBar;
   if(bar){
     const quick=document.createElement('span');
     quick.className='clf-ui clf-topbar';
@@ -533,13 +602,111 @@ export function attach(ui) {
       ['Portable HTML file','Download one HTML file that opens the diagram offline.',()=>htmlSave.click()],
       ['Firm Dropbox','Save to the firm database and keep every earlier version.',()=>dbSave.click()],
       ['Google Drive','Save to your own Google Drive.',()=>showDrivePicker(saveButton)],
+      ['View-only link','Share a copy from your Google Drive that anyone with the link can view.',()=>showDrivePicker(shareButton)],
       ['Synced folder on this computer','Save the diagram and a dated version into a Dropbox folder you pick.',()=>syncSave.click()]]));
     add('Load','Open a diagram',()=>quickDialog('Load',[
       ['File on this computer','Open a .drawio file from this computer.',openLocalFile],
       ['Firm Dropbox','Open a diagram and version from the firm database.',()=>dbOpen.click()],
       ['Google Drive','Open a diagram this app saved to your Google Drive.',()=>showDrivePicker(openButton)]]));
     bar.insertBefore(quick,bar.querySelector('.geStatus'));
+    quickBar=quick;
   }
+
+  // Recovery copy: unsaved work is kept in this browser only, and offered back if the tab closed before a save.
+  const keep=recovery({tab:crypto.randomUUID()});
+  let dirty=false,keepTimer;
+  afterSave=()=>{dirty=false;clearTimeout(keepTimer);keep?.clear().catch(()=>{});};
+  function keepSoon(){
+    clearTimeout(keepTimer);
+    keepTimer=setTimeout(()=>{
+      const file=ui.getCurrentFile();
+      if(!keep||viewOnly||!file)return;
+      // draw.io clears its own modified flag on open and on its own saves; then there is nothing unsaved to keep.
+      if(!dirty||!file.isModified()){dirty=false;keep.clear().catch(()=>{});return;}
+      keep.write(file.getTitle()||'Diagram.drawio',xml(),account).catch(()=>{});
+    },4000);
+  }
+  model.addListener(mxEvent.CHANGE,()=>{dirty=true;keepSoon();});
+  async function offerRecovery(){
+    if(!keep||viewOnly)return;
+    const found=await keep.orphans(account);
+    if(!found.length)return;
+    const when=c=>new Date(c.at).toLocaleString([], {dateStyle:'medium',timeStyle:'short'});
+    quickDialog('Recover unsaved work',[
+      ...found.slice(0,5).map(c=>[c.name,'Not saved when its tab closed. Last change '+when(c)+'.',async()=>{
+        if(!await restore(c.xml,c.name))return;
+        await keep.clear(c.tab);
+        ui.getCurrentFile().setModified(true);dirty=true;keepSoon();
+        status.textContent='Recovered. Save it now to keep it.';
+      }]),
+      ['Discard '+(found.length>1?'these copies':'this copy'),'Remove the kept work from this browser. This cannot be undone.',async()=>{for(const c of found)await keep.clear(c.tab);}]]);
+  }
+
+  // A share link: open the one diagram it names, view only, with no sign-in.
+  const shareToken=new URLSearchParams(location.search).get('share');
+  const banner=document.createElement('div');
+  function setViewOnly(on){
+    viewOnly=on;graph.setEnabled(!on);
+    for(const el of [aiBox,menu,quickBar])if(el)el.hidden=on;
+    banner.hidden=!on;
+    if(on&&client.state.on)client.stop();
+  }
+  async function connectDrive(){
+    let state=await drive.status();
+    if(!state.configured)throw Error('Google Drive is not set up on this site.');
+    if(state.connected)return;
+    const popup=window.open('/api/google/login','clf-drive','popup,width=540,height=700');
+    await new Promise((resolve,reject)=>{
+      const heard=event=>{if(event.origin===location.origin&&event.data?.type==='clf-diagrams-google'){finish();event.data.ok?resolve():reject(Error('Google Drive was not connected.'));}};
+      const watch=setInterval(async()=>{if(popup&&!popup.closed)return;finish();(await drive.status()).connected?resolve():reject(new DOMException('Cancelled','AbortError'));},800);
+      const finish=()=>{clearInterval(watch);window.removeEventListener('message',heard);};
+      window.addEventListener('message',heard);
+    });
+  }
+  async function saveSharedCopy(){
+    const name=projectName()+'.drawio';
+    await connectDrive();
+    const saved=await drive.save(name,xml(),null);
+    const address=new URL(location.href);address.searchParams.delete('share');history.replaceState(null,'',address);
+    ui.getCurrentFile()?.rename?.(saved.name);
+    setViewOnly(false);remember(ui.getCurrentFile(),saved);refreshDrive();
+    status.textContent='Saved '+saved.name+' to your Google Drive. You are now working on your own copy.';noteSaved(ui.getCurrentFile(),'Google Drive',saved.name);
+  }
+  function downloadCopy(){
+    const href=URL.createObjectURL(new Blob([xml()],{type:'application/xml'})),a=document.createElement('a');
+    a.href=href;a.download='Shared diagram.drawio';a.click();setTimeout(()=>URL.revokeObjectURL(href),30000);
+  }
+  banner.className='clf-ui clf-banner';banner.hidden=true;banner.setAttribute('role','status');
+  {
+    const text=document.createElement('span');text.textContent='Shared diagram · view only';
+    const act=(label,run,primary)=>{const b=document.createElement('button');b.type='button';b.className='clf-small'+(primary?' clf-primary':'');b.textContent=label;
+      b.onclick=async()=>{try{status.textContent='';await run();}catch(err){if(err.name!=='AbortError')status.textContent=err.message;}};return b;};
+    banner.append(text,act('Present',startPresentation,true),act('Save a copy to my Google Drive',saveSharedCopy),act('Save a copy to this computer',downloadCopy));
+    document.body.append(banner);
+  }
+  if(shareToken){
+    setViewOnly(true);
+    banner.firstChild.textContent='Opening shared diagram…';
+    drive.openShared(shareToken).then(data=>{
+      if(!['mxfile','mxGraphModel'].includes(new DOMParser().parseFromString(data,'application/xml').documentElement.nodeName))throw Error('The shared file is not a diagram.');
+      ui.fileLoaded(new LocalFile(ui,data,'Shared diagram.drawio'));
+      graph.setEnabled(false);
+      banner.firstChild.textContent='Shared diagram · view only';
+      // If the visitor opens or starts another diagram from the menus, that one is their own: leave view-only.
+      const shared=ui.getCurrentFile();
+      ui.editor.addListener('fileLoaded',()=>{
+        if(!viewOnly||ui.getCurrentFile()===shared)return;
+        const address=new URL(location.href);address.searchParams.delete('share');history.replaceState(null,'',address);
+        setViewOnly(false);
+      });
+    }).catch(err=>{
+      // Nothing opened: say why, and let the visitor carry on in an empty diagram of their own.
+      const address=new URL(location.href);address.searchParams.delete('share');history.replaceState(null,'',address);
+      setViewOnly(false);banner.hidden=false;banner.firstChild.textContent=err.message;
+      for(const b of banner.querySelectorAll('button'))b.hidden=true;
+      const close=document.createElement('button');close.type='button';close.className='clf-small';close.textContent='Close';close.onclick=()=>{banner.hidden=true;};banner.append(close);
+    });
+  }else refreshDrive().finally(()=>offerRecovery().catch(()=>{}));
   // Messages normally show inside the Workspace dialog. When it is closed, show them as a toast instead.
   const toast=document.createElement('div');let toastTimer;
   toast.className='clf-ui clf-toast';toast.setAttribute('role','status');toast.hidden=true;document.body.append(toast);

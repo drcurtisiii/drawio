@@ -185,3 +185,11 @@ dialog.clf-ui.clf-dialog.clf-quick{width:440px}
   dialog.clf-ui.clf-dialog{padding:32px 20px}
   .clf-ui.clf-dialog h2{font-size:27px}
 }
+
+/* Banner over a diagram opened from a share link: <div class="clf-ui clf-banner" role="status"> */
+.clf-ui.clf-banner{
+  position:fixed;top:72px;left:50%;transform:translateX(-50%);z-index:60;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;
+  padding:8px 14px;background:var(--clf-toast-bg);color:var(--clf-toast-ink);font-size:12px;border-radius:7px;
+  box-shadow:0 4px 25px #17384433;max-width:calc(100vw - 24px);
+}
+.clf-ui.clf-banner>span{font-weight:600;margin-right:6px}
