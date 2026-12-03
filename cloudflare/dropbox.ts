@@ -1,9 +1,9 @@
 const folder='/APPS DATABASE/CLF DIAGRAMS';
 const reply=(status,data)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 export async function dropbox(request,env){
-  if(request.method!=='POST' || request.headers.get('Origin')!==new URL(request.url).origin)return reply(403,{error:'Use the diagram workspace.'});
   if(!env.DIAGRAM_ACCESS_KEY || !env.DROPBOX_REFRESH_TOKEN)return reply(503,{error:'Dropbox configuration is incomplete.'});
-  if(request.headers.get('Authorization')!=='Bearer '+env.DIAGRAM_ACCESS_KEY)return reply(401,{error:'Enter your diagram workspace key.'});
+  // One answer for every refusal: wrong method, wrong or missing Origin, wrong or missing key. Nothing is read or written before this line passes.
+  if(request.method!=='POST' || request.headers.get('Origin')!==new URL(request.url).origin || request.headers.get('Authorization')!=='Bearer '+env.DIAGRAM_ACCESS_KEY)return reply(401,{error:'Enter your diagram workspace key.'});
   const action=new URL(request.url).pathname.split('/').pop();
   if(!['save','list','versions','open'].includes(action))return reply(404,{error:'Unknown action'});
   const input=await request.json(), name=String(input.name||'');
