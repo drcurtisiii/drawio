@@ -44,6 +44,10 @@ export function attach(ui) {
   sheet.rel='stylesheet';
   sheet.href=new URL('./presentation/view.css',import.meta.url);
   document.head.append(sheet);
+  // Our dialogs sit outside draw.io's container, so mirror its dark mode onto the page root for clf-theme.css.
+  const syncDark=()=>document.documentElement.classList.toggle('clf-dark',!!Editor.isDarkMode());
+  syncDark();
+  ui.addListener('darkModeChanged',syncDark);
   button('Attach or manage node exhibits',async()=>{
     const {exhibits}=await import('./presentation/view.mjs');
     dialog.close();exhibits(ui);

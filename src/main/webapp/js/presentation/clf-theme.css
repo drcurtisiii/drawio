@@ -17,7 +17,18 @@
   --clf-well:#f4f8f7;
   --clf-border:#d2dddf;
   --clf-input-border:#cfdddf;
+  --clf-primary-bg:#102e3c;
+  --clf-primary-ink:#fff;
   --clf-primary-hover:#205266;
+  --clf-page:#f4f6f5;
+  --clf-body:#6b838e;
+  --clf-link:#276872;
+  --clf-close:#66808a;
+  --clf-dialog-border:#d8e4e5;
+  --clf-dash:#b9ced1;
+  --clf-group-border:#e1e8e8;
+  --clf-toast-bg:#163e4e;
+  --clf-toast-ink:#fff;
   --clf-backdrop:#0d293970;
   --clf-shadow:0 25px 100px #0c293744;
   --clf-serif:Georgia,"Times New Roman",serif;
@@ -28,6 +39,37 @@
   font-synthesis:none;
   line-height:1.5;
   color:var(--clf-text);
+}
+/* Dark colors, from CLF Timeline Studio's dark theme (src/workspace.css). clf-workspace.mjs puts class clf-dark on the
+   page root whenever draw.io's own dark mode is on, so these surfaces follow draw.io's appearance setting. */
+.clf-dark .clf-ui,.clf-dark.clf-ui{
+  --clf-ink:#e0edf3;
+  --clf-text:#d7e5ec;
+  --clf-line:#334650;
+  --clf-muted:#a7bbc5;
+  --clf-teal:#77c9bb;
+  --clf-focus:#77c9bb;
+  --clf-danger:#ffb4ab;
+  --clf-surface:#182832;
+  --clf-surface-hover:#2d4653;
+  --clf-well:#213b44;
+  --clf-border:#405864;
+  --clf-input-border:#405864;
+  --clf-primary-bg:#89cfc4;
+  --clf-primary-ink:#102c31;
+  --clf-primary-hover:#a3dcd3;
+  --clf-page:#101b23;
+  --clf-body:#a7bbc5;
+  --clf-link:#97d5db;
+  --clf-close:#a7bbc5;
+  --clf-dialog-border:#334650;
+  --clf-dash:#405864;
+  --clf-group-border:#405864;
+  --clf-toast-bg:#20343f;
+  --clf-toast-ink:#e0edf3;
+  --clf-backdrop:#061017a8;
+  --clf-shadow:0 0 0 1px #334650,0 6px 22px #0009;
+  color-scheme:dark;
 }
 .clf-ui *,.clf-ui *::before,.clf-ui *::after{box-sizing:border-box}
 .clf-ui [hidden]{display:none!important}
@@ -42,7 +84,7 @@
 }
 .clf-ui button:hover,button.clf-ui:hover{background:var(--clf-surface-hover)}
 .clf-ui button:disabled,button.clf-ui:disabled{opacity:.5;cursor:not-allowed}
-.clf-ui button.clf-primary,button.clf-ui.clf-primary{background:var(--clf-ink);color:#fff;border-color:var(--clf-ink)}
+.clf-ui button.clf-primary,button.clf-ui.clf-primary{background:var(--clf-primary-bg);color:var(--clf-primary-ink);border-color:var(--clf-primary-bg)}
 .clf-ui button.clf-primary:hover,button.clf-ui.clf-primary:hover{background:var(--clf-primary-hover)}
 .clf-ui button.clf-quiet{background:transparent;border-color:transparent}
 .clf-ui button.clf-quiet:hover{background:var(--clf-surface-hover)}
@@ -60,22 +102,23 @@
 .clf-ui textarea{width:100%;resize:vertical}
 .clf-ui label{display:flex;flex-direction:column;gap:7px;font-size:11px;font-weight:600;margin:15px 0}
 .clf-ui label>span{font-weight:400;color:var(--clf-muted)}
-.clf-ui a{color:#276872;text-underline-offset:3px}
+.clf-ui a{color:var(--clf-link);text-underline-offset:3px}
 
 /* Dialog frame: <dialog class="clf-ui clf-dialog"> */
 dialog.clf-ui.clf-dialog{
-  border:1px solid #d8e4e5;border-radius:14px;padding:37px;
+  border:1px solid var(--clf-dialog-border);border-radius:14px;padding:37px;
   width:560px;max-width:calc(100vw - 26px);max-height:calc(100vh - 36px);overflow:auto;
   background:var(--clf-surface);color:var(--clf-ink);box-shadow:var(--clf-shadow);
 }
 dialog.clf-ui.clf-dialog::backdrop{background:#0d293970;backdrop-filter:blur(4px)}
+.clf-dark dialog.clf-ui.clf-dialog::backdrop{background:#061017a8}
 .clf-ui .clf-eyebrow{font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:var(--clf-teal);margin:0 0 12px}
 .clf-ui.clf-dialog h2{font-family:var(--clf-serif);font-size:30px;font-weight:400;letter-spacing:-.6px;line-height:1.2;margin:10px 0 15px}
 .clf-ui.clf-dialog h3{font-size:14px;font-weight:700;margin:0 0 4px}
-.clf-ui.clf-dialog p{color:#6b838e;line-height:1.7;font-size:13px;margin:0 0 10px}
+.clf-ui.clf-dialog p{color:var(--clf-body);line-height:1.7;font-size:13px;margin:0 0 10px}
 .clf-ui .clf-close{
   position:absolute;top:15px;right:15px;border:0;background:transparent;
-  font-size:25px;font-weight:400;line-height:1;padding:1px 9px;color:#66808a;
+  font-size:25px;font-weight:400;line-height:1;padding:1px 9px;color:var(--clf-close);
 }
 .clf-ui .clf-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
 
@@ -85,7 +128,7 @@ dialog.clf-ui.clf-dialog::backdrop{background:#0d293970;backdrop-filter:blur(4px
 .clf-ui .clf-row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 
 /* File drop zone and list rows (exhibit manager) */
-.clf-ui .clf-drop{display:block;padding:23px;border:1px dashed #b9ced1;background:var(--clf-well);border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;margin:12px 0}
+.clf-ui .clf-drop{display:block;padding:23px;border:1px dashed var(--clf-dash);background:var(--clf-well);border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;margin:12px 0}
 .clf-ui .clf-drop.clf-over{background:var(--clf-surface-hover)}
 .clf-ui .clf-drop input[type=file]{display:block;margin-top:8px;font-size:11px;border:0;padding:0;background:transparent}
 .clf-ui .clf-list-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--clf-line);font-size:13px}
@@ -93,27 +136,27 @@ dialog.clf-ui.clf-dialog::backdrop{background:#0d293970;backdrop-filter:blur(4px
 
 /* Status text, save-state pill, error text */
 .clf-ui .clf-muted{color:var(--clf-muted);font-size:12px}
-.clf-ui .clf-error{color:#a93333}
+.clf-ui .clf-error{color:var(--clf-danger)}
 .clf-ui .clf-status,.clf-ui.clf-status{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--clf-muted)}
 .clf-ui .clf-status::before,.clf-ui.clf-status::before{content:'';width:6px;height:6px;border-radius:50%;background:#b69861}
 .clf-ui .clf-status.clf-ok::before,.clf-ui.clf-status.clf-ok::before{background:#27a485}
 
 /* Segmented group, e.g. the four presentation modes or first / previous / next / last */
 .clf-ui .clf-group{display:inline-flex;gap:3px;align-items:center}
-.clf-ui .clf-group button{font-size:11px;padding:6px 10px;border-radius:4px;border-color:#e1e8e8}
-.clf-ui .clf-group button[aria-pressed=true]{background:var(--clf-ink);color:#fff;border-color:var(--clf-ink)}
+.clf-ui .clf-group button{font-size:11px;padding:6px 10px;border-radius:4px;border-color:var(--clf-group-border)}
+.clf-ui .clf-group button[aria-pressed=true]{background:var(--clf-primary-bg);color:var(--clf-primary-ink);border-color:var(--clf-primary-bg)}
 
 /* Toast: <div class="clf-ui clf-toast" role="status"> */
 .clf-ui.clf-toast{
   position:fixed;bottom:25px;left:50%;transform:translateX(-50%);z-index:100;
-  padding:12px 22px;background:#163e4e;color:#fff;font-size:12px;border-radius:7px;
+  padding:12px 22px;background:var(--clf-toast-bg);color:var(--clf-toast-ink);font-size:12px;border-radius:7px;
   box-shadow:0 4px 25px #17384433;max-width:calc(100vw - 40px);
 }
 
 /* Fixed launcher pill, e.g. the Workspace button or the AI launcher */
 button.clf-ui.clf-launcher{
   position:fixed;z-index:22;display:flex;align-items:center;gap:9px;
-  border-radius:30px;border:1px solid #cddddd;background:var(--clf-surface);
+  border-radius:30px;border:1px solid var(--clf-border);background:var(--clf-surface);
   font-size:12px;padding:10px 16px;box-shadow:0 4px 15px #173c5222;
 }
 

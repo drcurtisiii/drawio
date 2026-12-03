@@ -1,11 +1,11 @@
 @import url('./clf-theme.css');
-.clf-present[open]{box-sizing:border-box;inset:0;margin:0;padding:0;width:100vw;height:100dvh;max-width:none;max-height:none;border:0;display:flex;flex-direction:column;background:#f4f6f5}
-.clf-present header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;background:#fff;border-bottom:1px solid var(--clf-line);padding:10px 16px}
+.clf-present[open]{box-sizing:border-box;inset:0;margin:0;padding:0;width:100vw;height:100dvh;max-width:none;max-height:none;border:0;display:flex;flex-direction:column;background:var(--clf-page)}
+.clf-present header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;background:var(--clf-surface);border-bottom:1px solid var(--clf-line);padding:10px 16px}
 .clf-present header select{padding:6px 8px;font-size:12px;max-width:min(22vw,24rem)}
 .clf-present header button{font-size:12px;padding:6px 10px}
 .clf-present header .clf-spacer{flex:1}
 .clf-present header .clf-location{font-size:11px;color:var(--clf-muted);min-width:9em;text-align:center}
-.clf-present header output{font-size:12px;color:#a93333}
+.clf-present header output{font-size:12px;color:var(--clf-danger)}
 /* The two mode selects stay in the page as the programmatic controls (agent commands and the acceptance test set them); the four mode buttons are what a person uses. */
 .clf-present header select.clf-offscreen{position:absolute;width:1px;height:1px;min-width:0;padding:0;border:0;opacity:0;pointer-events:none}
 .clf-present main{position:relative;display:flex;flex:1;min-height:0;overflow:hidden}
@@ -14,18 +14,18 @@
 .clf-present .projection{position:absolute;inset:0;overflow:hidden;font:15px system-ui;line-height:normal;color:#183246}
 .clf-present .split .stage{flex:0 0 calc(var(--ratio) - 6px)}
 .clf-present .grip{width:12px;cursor:col-resize;touch-action:none;background:linear-gradient(to right,#a9b9c2 40%,#405a69 40% 60%,#a9b9c2 60%)}
-.clf-present .exhibit{background:white;padding:.75rem;display:flex;flex-direction:column;gap:.6rem;min-width:0;flex:1}
+.clf-present .exhibit{background:var(--clf-surface);padding:.75rem;display:flex;flex-direction:column;gap:.6rem;min-width:0;flex:1}
 .clf-present .exhibit>strong{font-family:var(--clf-serif);font-size:20px;font-weight:400;letter-spacing:-.3px}
 .clf-present .exhibit>select{padding:6px 8px;font-size:12px}
 .clf-present .exhibit>button{align-self:flex-start;font-size:12px;padding:6px 10px}
-.clf-present main:not(.split) .exhibit{position:absolute;inset:5% 10%;box-shadow:0 3px 32px #18324666;border:1px solid #8295a0}
+.clf-present main:not(.split) .exhibit{position:absolute;inset:5% 10%;box-shadow:0 3px 32px #18324666;border:1px solid var(--clf-border)}
 .clf-present .media{flex:1;overflow:auto;min-height:0}
 .clf-present .media :is(iframe,img,video){width:100%;height:100%;object-fit:contain;border:0}
 .clf-present [hidden]{display:none!important}
 .clf-present .stage:focus-visible,.clf-present .grip:focus-visible{outline-offset:-3px}
 .clf-present .grip,.clf-present main.resizing{user-select:none}
 .clf-present .resizing .exhibit{pointer-events:none}
-.clf-present .exhibit-dialog[open]{width:80vw;height:80vh;max-width:95vw;max-height:95vh;padding:0;border:1px solid #d8e4e5;border-radius:14px;overflow:hidden;box-shadow:var(--clf-shadow)}
+.clf-present .exhibit-dialog[open]{width:80vw;height:80vh;max-width:95vw;max-height:95vh;padding:0;border:1px solid var(--clf-dialog-border);border-radius:14px;overflow:hidden;box-shadow:var(--clf-shadow)}
 .clf-present .exhibit-dialog .exhibit{height:100%;box-sizing:border-box}
 .clf-present .exhibit-dialog::backdrop{background:#0d293970}
 .clf-present .projection>svg{overflow:visible}
