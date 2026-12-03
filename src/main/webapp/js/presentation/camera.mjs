@@ -59,6 +59,29 @@ export function makeCamera(host,width,height,nodes,edges){
     label(n.label,n.w,n.h,point(n.x+n.w/2,n.y+n.h/2,depth/2+.15),n.style);
     if(n.label)labelScene.children.at(-1).rotation.z=mesh.rotation.z;
   }
+  // One reusable frame: four rails parallel to each local axis.
+  const railGeometry=new T.CylinderGeometry(1,1,1,8);
+  const railMaterial=new T.MeshStandardMaterial({color:0xff1826,emissive:0xd50816,emissiveIntensity:.85,toneMapped:false});
+  const rails=Array.from({length:12},()=>new T.Mesh(railGeometry,railMaterial));
+  function outline(item,n){
+    for(const rail of rails)rail.removeFromParent();
+    if(!item)return;
+    const radius=Math.max(1.3,Math.min(4,Math.min(n.w,n.h)*.035));
+    const lengths=[Math.max(1,n.w),Math.max(1,n.h),item.depth];
+    let index=0;
+    for(let axis=0;axis<3;axis++){
+      const a=(axis+1)%3,b=(axis+2)%3;
+      for(const signA of [-1,1])for(const signB of [-1,1]){
+        const rail=rails[index++];
+        rail.position.set(0,0,item.depth/2);
+        rail.position.setComponent(a,rail.position.getComponent(a)+signA*lengths[a]/2);
+        rail.position.setComponent(b,rail.position.getComponent(b)+signB*lengths[b]/2);
+        rail.rotation.set(axis===2?Math.PI/2:0,0,axis===0?Math.PI/2:0);
+        rail.scale.set(radius,lengths[axis]+radius,radius);
+        item.mesh.add(rail);
+      }
+    }
+  }
   const ray=new T.Raycaster();let focused=null;
   function render(){renderer.render(scene,camera);labels.render(labelScene,camera);}
   function resize(){const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;
@@ -66,13 +89,12 @@ export function makeCamera(host,width,height,nodes,edges){
   function fit(){const span=Math.max(height,width/camera.aspect,50);controls.target.set(0,0,0);
     camera.position.set(.20,-.40,1).normalize().multiplyScalar(span*1.55);controls.update();render();}
   function focus(n,frame=false){
-    if(focused)items.get(focused)?.front.emissive.setHex(0);
+    outline(n&&items.get(n.id),n);
     focused=n?.id||null;
     if(!n){render();return;}
     const item=items.get(n.id),target=item.mesh.position.clone();target.z+=item.depth/2;
     const offset=camera.position.clone().sub(controls.target);
     if(frame)offset.setLength(Math.max(n.h,n.w/camera.aspect,30)*2.8);
-    item.front.emissive.setHex(0x292618);
     controls.target.copy(target);camera.position.copy(target).add(offset);controls.update();render();
   }
   function pick(x,y){const r=renderer.domElement.getBoundingClientRect();
@@ -81,6 +103,6 @@ export function makeCamera(host,width,height,nodes,edges){
   function zoom(f){camera.position.sub(controls.target).multiplyScalar(f).add(controls.target);controls.update();render();}
   controls.addEventListener('change',render);resize();fit();
   return {resize,fit,zoom,pick,focus,status:()=>({orbitNode:focused,solids:items.size,connectors:edges.length}),
-    dispose(){controls.dispose();scene.traverse(o=>o.geometry?.dispose());for(const v of materials.values())v.dispose();
+    dispose(){outline(null);railGeometry.dispose();railMaterial.dispose();controls.dispose();scene.traverse(o=>o.geometry?.dispose());for(const v of materials.values())v.dispose();
       for(const v of items.values())v.front.dispose();renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
 }
