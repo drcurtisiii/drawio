@@ -1,0 +1,123 @@
+/* CLF Diagrams shared look for the fork's own surfaces (Workspace dialog, exhibit manager, presentation view).
+   Values follow CLF Timeline Studio's src/style.css so the two apps read as one family.
+   Every rule is scoped to .clf-ui, so nothing here can reach upstream draw.io menus, toolbars or the canvas.
+   Use: add class "clf-ui" to the surface's root element (a <dialog>, a fixed button, a toolbar). */
+
+.clf-ui{
+  --clf-ink:#102e3c;
+  --clf-text:#193442;
+  --clf-line:#dce4e4;
+  --clf-muted:#617880;
+  --clf-teal:#126c69;
+  --clf-gold:#b98e52;
+  --clf-focus:#dfa852;
+  --clf-danger:#a83131;
+  --clf-surface:#fff;
+  --clf-surface-hover:#edf4f3;
+  --clf-well:#f4f8f7;
+  --clf-border:#d2dddf;
+  --clf-input-border:#cfdddf;
+  --clf-primary-hover:#205266;
+  --clf-backdrop:#0d293970;
+  --clf-shadow:0 25px 100px #0c293744;
+  --clf-serif:Georgia,"Times New Roman",serif;
+  --clf-sans:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  box-sizing:border-box;
+  font-family:var(--clf-sans);
+  font-size:14px;
+  font-synthesis:none;
+  line-height:1.5;
+  color:var(--clf-text);
+}
+.clf-ui *,.clf-ui *::before,.clf-ui *::after{box-sizing:border-box}
+.clf-ui [hidden]{display:none!important}
+
+/* Buttons */
+.clf-ui button,button.clf-ui{
+  font:inherit;font-weight:600;cursor:pointer;
+  border:1px solid var(--clf-border);border-radius:7px;padding:10px 15px;
+  background:var(--clf-surface);color:var(--clf-ink);
+  transition:background .15s;
+  -webkit-tap-highlight-color:transparent;
+}
+.clf-ui button:hover,button.clf-ui:hover{background:var(--clf-surface-hover)}
+.clf-ui button:disabled,button.clf-ui:disabled{opacity:.5;cursor:not-allowed}
+.clf-ui button.clf-primary,button.clf-ui.clf-primary{background:var(--clf-ink);color:#fff;border-color:var(--clf-ink)}
+.clf-ui button.clf-primary:hover,button.clf-ui.clf-primary:hover{background:var(--clf-primary-hover)}
+.clf-ui button.clf-quiet{background:transparent;border-color:transparent}
+.clf-ui button.clf-quiet:hover{background:var(--clf-surface-hover)}
+.clf-ui button.clf-danger{color:var(--clf-danger)}
+.clf-ui button.clf-small{font-size:11px;padding:6px 10px;border-radius:4px}
+
+/* One focus ring everywhere */
+.clf-ui :focus-visible,button.clf-ui:focus-visible{outline:3px solid var(--clf-focus);outline-offset:3px}
+
+/* Fields */
+.clf-ui input,.clf-ui select,.clf-ui textarea{
+  font:inherit;color:var(--clf-ink);background:var(--clf-surface);
+  border:1px solid var(--clf-input-border);border-radius:6px;padding:11px 12px;
+}
+.clf-ui textarea{width:100%;resize:vertical}
+.clf-ui label{display:flex;flex-direction:column;gap:7px;font-size:11px;font-weight:600;margin:15px 0}
+.clf-ui label>span{font-weight:400;color:var(--clf-muted)}
+.clf-ui a{color:#276872;text-underline-offset:3px}
+
+/* Dialog frame: <dialog class="clf-ui clf-dialog"> */
+dialog.clf-ui.clf-dialog{
+  border:1px solid #d8e4e5;border-radius:14px;padding:37px;
+  width:560px;max-width:calc(100vw - 26px);max-height:calc(100vh - 36px);overflow:auto;
+  background:var(--clf-surface);color:var(--clf-ink);box-shadow:var(--clf-shadow);
+}
+dialog.clf-ui.clf-dialog::backdrop{background:#0d293970;backdrop-filter:blur(4px)}
+.clf-ui .clf-eyebrow{font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:var(--clf-teal);margin:0 0 12px}
+.clf-ui.clf-dialog h2{font-family:var(--clf-serif);font-size:30px;font-weight:400;letter-spacing:-.6px;line-height:1.2;margin:10px 0 15px}
+.clf-ui.clf-dialog h3{font-size:14px;font-weight:700;margin:0 0 4px}
+.clf-ui.clf-dialog p{color:#6b838e;line-height:1.7;font-size:13px;margin:0 0 10px}
+.clf-ui .clf-close{
+  position:absolute;top:15px;right:15px;border:0;background:transparent;
+  font-size:25px;font-weight:400;line-height:1;padding:1px 9px;color:#66808a;
+}
+.clf-ui .clf-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+
+/* A titled group inside a dialog: heading, one sentence of help, then its buttons */
+.clf-ui .clf-section{border-top:1px solid var(--clf-line);padding:18px 0 6px}
+.clf-ui .clf-section:first-of-type{border-top:0;padding-top:4px}
+.clf-ui .clf-row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+
+/* File drop zone and list rows (exhibit manager) */
+.clf-ui .clf-drop{display:block;padding:23px;border:1px dashed #b9ced1;background:var(--clf-well);border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;margin:12px 0}
+.clf-ui .clf-drop.clf-over{background:var(--clf-surface-hover)}
+.clf-ui .clf-drop input[type=file]{display:block;margin-top:8px;font-size:11px;border:0;padding:0;background:transparent}
+.clf-ui .clf-list-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--clf-line);font-size:13px}
+.clf-ui .clf-list-row>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Status text, save-state pill, error text */
+.clf-ui .clf-muted{color:var(--clf-muted);font-size:12px}
+.clf-ui .clf-error{color:#a93333}
+.clf-ui .clf-status,.clf-ui.clf-status{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--clf-muted)}
+.clf-ui .clf-status::before,.clf-ui.clf-status::before{content:'';width:6px;height:6px;border-radius:50%;background:#b69861}
+.clf-ui .clf-status.clf-ok::before,.clf-ui.clf-status.clf-ok::before{background:#27a485}
+
+/* Segmented group, e.g. the four presentation modes or first / previous / next / last */
+.clf-ui .clf-group{display:inline-flex;gap:3px;align-items:center}
+.clf-ui .clf-group button{font-size:11px;padding:6px 10px;border-radius:4px;border-color:#e1e8e8}
+.clf-ui .clf-group button[aria-pressed=true]{background:var(--clf-ink);color:#fff;border-color:var(--clf-ink)}
+
+/* Toast: <div class="clf-ui clf-toast" role="status"> */
+.clf-ui.clf-toast{
+  position:fixed;bottom:25px;left:50%;transform:translateX(-50%);z-index:100;
+  padding:12px 22px;background:#163e4e;color:#fff;font-size:12px;border-radius:7px;
+  box-shadow:0 4px 25px #17384433;max-width:calc(100vw - 40px);
+}
+
+/* Fixed launcher pill, e.g. the Workspace button or the AI launcher */
+button.clf-ui.clf-launcher{
+  position:fixed;z-index:22;display:flex;align-items:center;gap:9px;
+  border-radius:30px;border:1px solid #cddddd;background:var(--clf-surface);
+  font-size:12px;padding:10px 16px;box-shadow:0 4px 15px #173c5222;
+}
+
+@media(max-width:650px){
+  dialog.clf-ui.clf-dialog{padding:32px 20px}
+  .clf-ui.clf-dialog h2{font-size:27px}
+}

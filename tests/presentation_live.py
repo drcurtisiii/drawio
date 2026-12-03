@@ -47,7 +47,7 @@ with sync_playwright() as playwright:
     workspace('Present diagram')
     renderer=page.get_by_label('Diagram renderer')
     layout=page.get_by_label('Exhibit layout')
-    node=page.get_by_label('Diagram node')
+    node=page.get_by_label('Diagram node',exact=True)
     exhibit=page.get_by_label('Exhibit',exact=True)
     def verify():
         assert node.input_value()=='fixture-a'

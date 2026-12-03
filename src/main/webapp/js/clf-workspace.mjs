@@ -8,22 +8,38 @@ export function attach(ui) {
   const xml = () => ui.getFileData(true,false,false,null,true,false,null,null,null,true);
   const status = document.createElement('output');
   const dialog = document.createElement('dialog');
-  dialog.style.cssText = 'width:min(420px,88vw);border:1px solid #abb6bd;border-radius:10px;padding:20px;font:15px system-ui;color:#193144';
+  // Look and layout follow CLF Timeline Studio; the rules are in presentation/clf-theme.css (loaded through view.css below).
+  dialog.className = 'clf-ui clf-dialog';
+  const closeCorner = document.createElement('button');
+  closeCorner.type = 'button';closeCorner.className = 'clf-close';closeCorner.textContent = '×';
+  closeCorner.setAttribute('aria-label','Close workspace');closeCorner.onclick = () => dialog.close();
+  const eyebrow = document.createElement('div');
+  eyebrow.className = 'clf-eyebrow';eyebrow.textContent = 'CLF Diagrams';
   const heading = document.createElement('h2');
   heading.textContent = 'Diagram workspace';
-  dialog.append(heading);
+  dialog.append(closeCorner, eyebrow, heading);
   document.body.append(dialog);
+  // Buttons go into the row of the section opened most recently.
+  let group = dialog;
+  function section(title, help) {
+    const box = document.createElement('div'), h = document.createElement('h3'), row = document.createElement('div');
+    box.className = 'clf-section';h.textContent = title;row.className = 'clf-row';box.append(h);
+    if(help){const p = document.createElement('p');p.textContent = help;box.append(p);}
+    box.append(row);dialog.append(box);group = row;
+    return box;
+  }
   function button(label, action) {
     const btn = document.createElement('button');
+    btn.type = 'button';
     btn.textContent = label;
-    btn.style.cssText = 'display:block;width:100%;text-align:left;padding:8px;margin:4px 0;cursor:pointer';
     btn.onclick = async () => {
       try { status.textContent = ''; await action(); }
       catch (err) { if(err.name !== 'AbortError') status.textContent = err.message; }
     };
-    dialog.append(btn);
+    group.append(btn);
     return btn;
   }
+  section('Present','Attach files to a node, then present the diagram with its exhibits.');
   const sheet=document.createElement('link');
   sheet.rel='stylesheet';
   sheet.href=new URL('./presentation/view.css',import.meta.url);
@@ -47,12 +63,14 @@ export function attach(ui) {
     }
     return (await startPresentation()).setMode(renderer,layout);
   }
-  button('Present diagram',startPresentation);
+  button('Present diagram',startPresentation).className='clf-primary';
   const presentAction=ui.actions.get('presentationMode');
   if(presentAction) presentAction.funct=startPresentation;
   const menu = document.createElement('button');
+  menu.type = 'button';
   menu.textContent = 'Workspace';
-  menu.style.cssText = 'position:fixed;right:12px;bottom:32px;z-index:20;border:0;background:#174464;color:white;padding:8px 15px;border-radius:5px;cursor:pointer';
+  menu.className = 'clf-ui clf-launcher';
+  menu.style.cssText = 'right:12px;bottom:32px';
   menu.onclick = showWorkspace;
   document.body.append(menu);
 
@@ -164,12 +182,13 @@ export function attach(ui) {
     const prompt='Connect to my open CLF Diagrams tab. Read '+location.origin+'/.well-known/agent.json and use session '+code+' at '+location.origin+'/api/agent. Start with schema, then read. Ask me what to draw or change.';
     try {await navigator.clipboard.writeText(prompt);status.textContent='Connection prompt copied.';} catch {window.prompt('Copy the connection prompt',prompt);}
   }
+  section('Work with your AI','Copy a one-time line for your own AI. It can then read and edit this open diagram until you disconnect.');
   button('Copy AI connection prompt',copyAiPrompt);
   const aiPrompt=document.createElement('button');
   aiPrompt.type='button';
   aiPrompt.textContent='AI Prompt';
   aiPrompt.title='Copy the connection prompt for an AI agent';
-  aiPrompt.style.cssText='border:1px solid #315c71;border-radius:5px;background:#174464;color:white;padding:4px 9px;margin:0 4px;cursor:pointer';
+  aiPrompt.style.cssText='border:1px solid #102e3c;border-radius:7px;background:#102e3c;color:white;font-weight:600;padding:4px 10px;margin:0 4px;cursor:pointer';
   aiPrompt.onclick=async()=>{
     await copyAiPrompt();
     aiPrompt.textContent='AI prompt ready';
@@ -183,7 +202,7 @@ export function attach(ui) {
     if(!window.clfInstall || localStorage.getItem('clf-install-offered')) return;
     localStorage.setItem('clf-install-offered','1');
     const offer=document.createElement('button');
-    offer.textContent='Install CLF Diagrams';offer.style.cssText='position:fixed;right:102px;bottom:32px;z-index:20;padding:8px';
+    offer.type='button';offer.textContent='Install CLF Diagrams';offer.className='clf-ui clf-launcher';offer.style.cssText='right:130px;bottom:32px';
     offer.onclick=async()=>{await window.clfInstall.prompt();offer.remove();window.clfInstall=null;};
     document.body.append(offer);
   }
@@ -213,6 +232,7 @@ export function attach(ui) {
     if(/[<>:"/\\|?*\x00-\x1f]/.test(name)||name.startsWith('.')||name.endsWith('.'))throw Error('Choose a valid file name.');
     return name;
   }
+  section('Synced folder on this computer','Save the diagram and a dated version into a Dropbox folder you pick. Desktop Chrome or Edge only.');
   button('Save version to a synced Dropbox folder',async()=>{
     const dir=await directory(),file=ui.getCurrentFile(),previous=synced?.file===file?synced:null;
     const overwrite=await saveChoice(previous)==='overwrite';
@@ -232,7 +252,10 @@ export function attach(ui) {
     const select=document.createElement('select');
     for(const item of items)select.add(new Option(item.label,item.id));
     const pick=document.createElement('dialog'),ok=document.createElement('button'),cancel=document.createElement('button');
-    ok.textContent=verb;cancel.textContent='Cancel';pick.append(select,ok,cancel);dialog.append(pick);
+    const title=document.createElement('h3'),foot=document.createElement('div');
+    pick.className='clf-ui clf-dialog';title.textContent='Choose from '+label;select.style.width='100%';select.setAttribute('aria-label',label);
+    foot.className='clf-actions';ok.className='clf-primary';ok.type=cancel.type='button';
+    ok.textContent=verb;cancel.textContent='Cancel';foot.append(cancel,ok);pick.append(title,select,foot);dialog.append(pick);
     const answer=await new Promise(resolve=>{ok.onclick=()=>pick.close('open');cancel.onclick=()=>pick.close();pick.onclose=()=>resolve(pick.returnValue==='open'?select.value:null);pick.showModal();});
     pick.remove();if(!answer)throw new DOMException('Cancelled','AbortError');return answer;
   }
@@ -258,6 +281,7 @@ export function attach(ui) {
     const data=await r.json();if(!r.ok){if(r.status===401)accessKey=null;throw Error(data.error);}
     return data;
   }
+  section('Firm Dropbox','Save to the firm database and keep every earlier version. Needs the workspace key.');
   button('Save to firm Dropbox',async()=>{
     const file=ui.getCurrentFile();
     const previous=opened?.file===file?opened:null;
@@ -300,9 +324,11 @@ export function attach(ui) {
     'save-to-google-drive':'{revision,name?,asNewFile?} First save requires name. For a repeat save choose false to overwrite or true plus a new name.',
     'open-google-drive-project':'{revision,fileId} Opens a listed diagram with user confirmation.'
   };
+  const driveSection=section('Google Drive','Save to and open from your own Google Drive. This app sees only the diagrams it saved there.');
   const driveStatus=document.createElement('p');
   driveStatus.setAttribute('role','status');
-  dialog.append(driveStatus);
+  driveStatus.className='clf-status';
+  driveSection.insertBefore(driveStatus,group);
   let activeDrive, savingDrive=false;
   function storageKey(file){
     const firstPage=ui.pages?.[0]?.getId();
@@ -325,6 +351,7 @@ export function attach(ui) {
     try{
       const state=await drive.status();
       driveStatus.textContent='Google Drive · '+(state.connected?'Connected':state.configured?'Disconnected':'Configuration incomplete');
+      driveStatus.classList.toggle('clf-ok',!!state.connected);
       connect.hidden=!state.configured||state.connected;
       disconnect.hidden=!state.connected;
       saveButton.disabled=openButton.disabled=insertButton.disabled=!state.connected;
@@ -398,8 +425,9 @@ export function attach(ui) {
     if(event.origin===location.origin && event.data?.type==='clf-diagrams-google')refreshDrive();
   });
   window.addEventListener('focus',()=>{if(dialog.open)refreshDrive();});
+  const portable=section('Portable copy and install','Download one HTML file that opens the diagram offline, or install CLF Diagrams as an app.');
   const attachments=document.createElement('input');attachments.type='file';attachments.multiple=true;
-  const label=document.createElement('label');label.textContent='Attachments for portable HTML ';label.append(attachments);dialog.append(label);
+  const label=document.createElement('label');label.textContent='Attachments for portable HTML ';label.append(attachments);portable.insertBefore(label,group);
   button('Download portable HTML',async()=>{
     const r=await fetch('/js/viewer-static.min.js');if(!r.ok)throw Error('Viewer download failed.');
     const viewer=await new Promise(async(resolve,reject)=>{try{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(new Blob([await r.text()],{type:'text/javascript'}));}catch(error){reject(error);}}),box=document.createElement('div');box.className='mxgraph';
@@ -413,6 +441,7 @@ export function attach(ui) {
     const href=URL.createObjectURL(new Blob([html],{type:'text/html'})),a=document.createElement('a');a.href=href;a.download='diagram.html';a.click();setTimeout(()=>URL.revokeObjectURL(href),30000);
   });
   button('Install app',async()=>{if(window.clfInstall){await window.clfInstall.prompt();window.clfInstall=null;}else status.textContent='Use Install app or Add to Home Screen in your browser menu.';});
+  status.setAttribute('role','status');status.className='clf-muted';status.style.display='block';dialog.append(status);
+  group=document.createElement('div');group.className='clf-actions';dialog.append(group);
   button('Close',()=>dialog.close());
-  status.setAttribute('role','status');dialog.append(status);
 }

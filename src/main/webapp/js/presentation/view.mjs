@@ -14,19 +14,30 @@ function urlOf(file){
 export function exhibits(ui){
   const g=ui.editor.graph,c=g.getSelectionCell();
   if(!c||!g.model.isVertex(c))return ui.alert('Select a diagram node first.');
-  const d=el('dialog',document.body);el('h2',d,'Exhibits · '+name(g,c));
-  const list=el('div',d), input=el('input',d);input.type='file';input.multiple=true;
-  const message=el('p',d);
+  const d=el('dialog',document.body);d.className='clf-ui clf-dialog';
+  const x=button(d,'×',()=>d.close());x.className='clf-close';x.ariaLabel='Close exhibits';
+  el('div',d,'Node exhibits').className='clf-eyebrow';
+  el('h2',d,name(g,c));
+  el('p',d,'Files attached here stay with this node and save with the diagram.');
+  const list=el('div',d),drop=el('label',d,'Add files'),input=el('input',drop);drop.className='clf-drop';input.type='file';input.multiple=true;
+  const message=el('p',d);message.className='clf-error';message.setAttribute('role','alert');
   function save(data){g.setAttributeForCell(c,'clfExhibits',JSON.stringify(data));draw();}
   function draw(){list.replaceChildren();const all=files(g,c);
-    all.forEach((f,i)=>{const row=el('p',list,f.name+' ');
-      if(canPreview(f)||f.preview)button(row,f.preview?'Use paperclip':'Use as thumbnail',()=>save(all.map((v,j)=>({...v,preview:!f.preview&&i===j}))));
-      button(row,'Remove',()=>save(all.filter((_,j)=>i!==j)));});}
-  input.onchange=async()=>{input.disabled=true;try{
-    const added=await Promise.all([...input.files].map(async f=>({name:f.name,type:f.type||'application/octet-stream',data:await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(f);})})));
+    if(!all.length)el('p',list,'No exhibits attached yet.').className='clf-muted';
+    all.forEach((f,i)=>{const row=el('div',list);row.className='clf-list-row';el('span',row,f.name).title=f.name;
+      const actions=el('span',row);
+      if(canPreview(f)||f.preview)button(actions,f.preview?'Use paperclip':'Use as thumbnail',()=>save(all.map((v,j)=>({...v,preview:!f.preview&&i===j})))).className='clf-small';
+      actions.append(' ');button(actions,'Remove',()=>save(all.filter((_,j)=>i!==j))).className='clf-small clf-danger';});}
+  async function add(picked){input.disabled=true;message.textContent='';try{
+    const added=await Promise.all([...picked].map(async f=>({name:f.name,type:f.type||'application/octet-stream',data:await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(f);})})));
     save([...files(g,c),...added]);input.value='';
-  }catch(err){message.textContent=err.message;}finally{input.disabled=false;}};
-  button(d,'Done',()=>d.close());d.onclose=()=>d.remove();draw();d.showModal();
+  }catch(err){message.textContent=err.message;}finally{input.disabled=false;}}
+  input.onchange=()=>add(input.files);
+  drop.ondragover=e=>{e.preventDefault();drop.classList.add('clf-over');};
+  drop.ondragleave=()=>drop.classList.remove('clf-over');
+  drop.ondrop=e=>{e.preventDefault();drop.classList.remove('clf-over');if(e.dataTransfer?.files.length)add(e.dataTransfer.files);};
+  const foot=el('div',d);foot.className='clf-actions';button(foot,'Done',()=>d.close()).className='clf-primary';
+  d.onclose=()=>d.remove();draw();d.showModal();
 }
 export function present(ui,switchPage){
   const graph=ui.editor.graph,bounds=graph.getGraphBounds(),scale=graph.view.scale;
@@ -42,7 +53,7 @@ export function present(ui,switchPage){
       label:s.cell.value?name(graph,s.cell):'',labelPoint:s.absoluteOffset&&coord(s.absoluteOffset),style:s.style});
   });
   const routes=planRoutes(nodes,edges);
-  const d=el('dialog',document.body);d.className='clf-present';
+  const d=el('dialog',document.body);d.className='clf-present clf-ui';
   const toolbar=el('header',d),body=el('main',d),stage=el('div',body);stage.className='stage';stage.tabIndex=0;
   const flat=el('div',stage),space=el('div',stage);flat.className='projection';space.className='projection';space.hidden=true;
   const flatSvg=document.importNode(svg,true);flat.append(flatSvg);
@@ -82,28 +93,48 @@ export function present(ui,switchPage){
   const selector=el('select',toolbar);selector.ariaLabel='Diagram node';
   selector.add(new Option('Select a node',''));for(const n of nodes)selector.add(new Option(name(graph,n.cell),n.id));
   selector.onchange=()=>choose(nodes.find(n=>n.id===selector.value));
+  // The selects hold the mode for agent commands and the acceptance test; people use the four buttons beside them.
   const renderer=el('select',toolbar);renderer.ariaLabel='Diagram renderer';['2D','3D'].forEach(v=>renderer.add(new Option(v,v)));
   const arrangement=el('select',toolbar);arrangement.ariaLabel='Exhibit layout';['Regular','Split'].forEach(v=>arrangement.add(new Option(v,v)));
-  const previous=button(toolbar,'←',()=>navigate('previous')),next=button(toolbar,'→',()=>navigate('next'));
+  for(const s of [renderer,arrangement]){s.className='clf-offscreen';s.tabIndex=-1;}
+  const modes=el('span',toolbar);modes.className='clf-group';modes.setAttribute('role','group');modes.ariaLabel='Presentation mode';
+  const modeButtons=[['2D','2D','Regular','Flat diagram'],['2D (S)','2D','Split','2D split: diagram left, exhibit right'],
+    ['3D (R)','3D','Regular','3D diagram'],['3D (S)','3D','Split','3D split: diagram left, exhibit right']].map(([label,r,a,tip])=>{
+    const b=button(modes,label,async()=>{
+      if(renderer.value!==r){renderer.value=r;await renderer.onchange();}
+      if(renderer.value===r&&arrangement.value!==a){arrangement.value=a;arrangement.onchange();}
+    });b.title=tip;return [b,r,a];});
+  function syncModes(){for(const [b,r,a] of modeButtons)b.setAttribute('aria-pressed',String(renderer.value===r&&arrangement.value===a));}
+  const travel=el('span',toolbar);travel.className='clf-group';travel.setAttribute('role','group');travel.ariaLabel='Navigate diagram nodes';
+  const first=button(travel,'<<',()=>navigate('first')),previous=button(travel,'←',()=>navigate('previous'));
+  const location=el('span',travel);location.className='clf-location';location.setAttribute('aria-live','polite');
+  const next=button(travel,'→',()=>navigate('next')),last=button(travel,'>>',()=>navigate('last'));
+  first.ariaLabel=first.title='First node';last.ariaLabel=last.title='Last node';
   previous.ariaLabel='Previous node';next.ariaLabel='Next node';
   previous.title='Previous node (Left Arrow)';next.title='Next node (Right Arrow)';
-  const fork=button(toolbar,'Next fork',()=>navigate('next-fork'));
-  const location=el('span',toolbar);
+  const fork=button(toolbar,'Next fork',()=>navigate('next-fork'));fork.title='Jump to the start of the next branch';
   function routeIndex(){return routes.findIndex(r=>r.nodes.includes(selected));}
   function navigate(direction){
     const i=routeIndex(),route=routes[i],index=route?.nodes.indexOf(selected)??-1;
     let n;
-    if(direction==='next-fork')n=routes[i+1]?.nodes[0];
+    if(direction==='first')n=routes[0]?.nodes[0];
+    else if(direction==='last')n=routes.at(-1)?.nodes.at(-1);
+    else if(direction==='next-fork')n=routes[i+1]?.nodes[0];
     else if(direction==='previous')n=index>0?route.nodes[index-1]:routes[i-1]?.nodes.at(-1);
     else if(direction==='next')n=route?.nodes[index+1]||routes[i+1]?.nodes[0];
     else throw Error('Unknown navigation direction');
     if(n)choose(n);return state();
   }
+  const notice=el('output',toolbar);
+  el('span',toolbar).className='clf-spacer';
   const open=button(toolbar,'Open exhibit',()=>{returnFocus=open;modal=true;layout();fileList.focus();});
   function fit(){if(three)camera?.fit();else{flatZoom=1;dx=dy=0;resize();}}
   function zoom(f){if(three)camera?.zoom(1/f);else{flatZoom=Math.max(.05,Math.min(100,flatZoom*f));resize();}}
-  button(toolbar,'Zoom in',()=>zoom(1.2));button(toolbar,'Zoom out',()=>zoom(1/1.2));button(toolbar,'Fit',fit);button(toolbar,'Exit presentation',()=>d.close());
-  const notice=el('output',toolbar);
+  const zooms=el('span',toolbar);zooms.className='clf-group';zooms.setAttribute('role','group');zooms.ariaLabel='Zoom';
+  const zoomOut=button(zooms,'−',()=>zoom(1/1.2));zoomOut.ariaLabel=zoomOut.title='Zoom out';
+  button(zooms,'Fit',fit).title='Fit the diagram and reset its position (Home)';
+  const zoomIn=button(zooms,'＋',()=>zoom(1.2));zoomIn.ariaLabel=zoomIn.title='Zoom in';
+  button(toolbar,'Exit presentation',()=>d.close()).className='clf-quiet';
   function current(){return selected?files(graph,selected.cell):[];}
   function clear(){media.querySelectorAll('video,audio').forEach(v=>v.pause());media.replaceChildren();if(activeUrl)URL.revokeObjectURL(activeUrl);activeUrl=null;shown='';}
   function display(){
@@ -128,6 +159,7 @@ export function present(ui,switchPage){
     const i=routeIndex(),r=routes[i],j=r?.nodes.indexOf(n)??-1;
     location.textContent=r?'Tree '+r.tree+' · Branch '+r.branch+' · '+(j+1)+'/'+r.nodes.length:'';
     previous.disabled=i<0||(i===0&&j===0);next.disabled=!routes.length||(i===routes.length-1&&j===r.nodes.length-1);
+    first.disabled=!routes.length||(i===0&&j===0);last.disabled=next.disabled;
     fork.disabled=i+1>=routes.length;
     camera?.focus(n,!camera.status().orbitNode);
     }
@@ -140,10 +172,10 @@ export function present(ui,switchPage){
     if(modal&&!split){if(panel.parentNode!==viewer)viewer.append(panel);if(!viewer.open)viewer.showModal();}
     else{if(viewer.open)viewer.close();if(panel.parentNode!==body)body.append(panel);}
     body.classList.toggle('split',split);divider.hidden=!split;panel.hidden=!split&&!modal;close.hidden=split;open.hidden=split;display();resize();}
-  arrangement.onchange=()=>{split=arrangement.value==='Split';modal=false;layout();};
-  renderer.onchange=async()=>{three=renderer.value==='3D';space.hidden=!three;flat.hidden=three;resize();
+  arrangement.onchange=()=>{split=arrangement.value==='Split';modal=false;layout();syncModes();};
+  renderer.onchange=async()=>{three=renderer.value==='3D';space.hidden=!three;flat.hidden=three;resize();syncModes();
     if(three&&!camera&&!loading){loading=true;try{const {makeCamera}=await import('./camera.mjs');const c=await makeCamera(space,W,H,nodes,edges);if(!d.open)c.dispose();else {camera=c;camera.focus(selected,true);}}
-      catch(e){notice.textContent='3D unavailable: '+e.message;renderer.value='2D';three=false;space.hidden=true;flat.hidden=false;}finally{loading=false;}}};
+      catch(e){notice.textContent='3D unavailable: '+e.message;renderer.value='2D';three=false;space.hidden=true;flat.hidden=false;syncModes();}finally{loading=false;}}};
   let drag;
   divider.onpointerdown=e=>{e.preventDefault();divider.focus();body.classList.add("resizing");divider.setPointerCapture(e.pointerId);drag=e.pointerId;};
   divider.onpointermove=e=>{if(e.pointerId===drag){const r=body.getBoundingClientRect();ratio(100*(e.clientX-r.left)/r.width);}};
@@ -169,7 +201,7 @@ export function present(ui,switchPage){
   d.oncancel=e=>{if(modal){e.preventDefault();close.click();}};
   const observer=new ResizeObserver(resize);observer.observe(stage);
   d.onclose=()=>{clear();observer.disconnect();camera?.dispose();d.remove();};
-  d.showModal();ratio(proportion);index=Math.max(0,current().findIndex(f=>f.preview));choose(selected);layout();stage.focus();
+  d.showModal();syncModes();ratio(proportion);index=Math.max(0,current().findIndex(f=>f.preview));choose(selected);layout();stage.focus();
   function state(){
     const exhibit=current()[index];
     return {active:d.open,renderer:renderer.value,layout:arrangement.value,nodeId:selected?.id,pageId:ui.currentPage?.getId(),tree:routes[routeIndex()]?.tree,branch:routes[routeIndex()]?.branch,...(three?camera?.status():{}),
