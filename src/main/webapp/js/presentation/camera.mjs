@@ -1,5 +1,7 @@
 import * as T from './three.mjs';
 
+let pipeScale=1;
+
 function color(value,fallback){return value&&CSS.supports('color',value)?value:fallback;}
 function bodyGeometry(n,depth){
   const w=Math.max(1,n.w),h=Math.max(1,n.h),shape=new T.Shape();
@@ -36,15 +38,17 @@ export function makeCamera(host,width,height,nodes,edges){
     Object.assign(e.style,{width:w+'px',height:h+'px',fontSize:(Number(style.fontSize)||12)+'px',color:color(style.fontColor,'#162532'),textAlign:style.align||'center',fontWeight:Number(style.fontStyle)&1?'bold':'normal'});
     const obj=new T.CSS3DObject(e);e.style.pointerEvents='none';obj.position.copy(position);labelScene.add(obj);
   }
+  const pipes=[],joints=[];
   for(const edge of edges){
     const radius=Math.max(2,Number(edge.style.strokeWidth)||1),mat=material(color(edge.style.strokeColor,'#547186'));
     const pts=edge.points.map(p=>point(p.x,p.y,0));
     for(let i=1;i<pts.length;i++){
       const delta=pts[i].clone().sub(pts[i-1]),length=delta.length();if(length<.001)continue;
       const pipe=new T.Mesh(new T.CylinderGeometry(radius,radius,length,10),mat);
+      pipes.push(pipe);pipe.scale.set(pipeScale,1,pipeScale);
       pipe.position.copy(pts[i-1]).addScaledVector(delta,.5);
       pipe.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize());scene.add(pipe);
-      if(i<pts.length-1){const joint=new T.Mesh(new T.SphereGeometry(radius,10,8),mat);joint.position.copy(pts[i]);scene.add(joint);}
+      if(i<pts.length-1){const joint=new T.Mesh(new T.SphereGeometry(radius,10,8),mat);joints.push(joint);joint.scale.setScalar(pipeScale);joint.position.copy(pts[i]);scene.add(joint);}
     }
     if(edge.label&&edge.labelPoint)label(edge.label,160,36,point(edge.labelPoint.x,edge.labelPoint.y,4),edge.style);
   }
@@ -103,8 +107,20 @@ export function makeCamera(host,width,height,nodes,edges){
     ray.setFromCamera(new T.Vector2(2*(x-r.left)/r.width-1,1-2*(y-r.top)/r.height),camera);
     return ray.intersectObjects(pickable,false)[0]?.object.userData.node;}
   function zoom(f){camera.position.sub(controls.target).multiplyScalar(f).add(controls.target);controls.update();render();}
+  function adjustPipes(event){
+    if(!event.shiftKey)return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const delta=event.deltaY||event.deltaX;
+    const sensitivity=event.deltaMode===1?.035:event.deltaMode===2?1:.002;
+    pipeScale=Math.max(.25,Math.min(8,pipeScale*Math.exp(-delta*sensitivity)));
+    for(const pipe of pipes)pipe.scale.set(pipeScale,1,pipeScale);
+    for(const joint of joints)joint.scale.setScalar(pipeScale);
+    render();
+  }
+  renderer.domElement.addEventListener('wheel',adjustPipes,{capture:true,passive:false});
   controls.addEventListener('change',render);resize();fit();
   return {resize,fit,zoom,pick,focus,status:()=>({orbitNode:focused,solids:items.size,connectors:edges.length}),
-    dispose(){outline(null);railGeometry.dispose();railMaterial.dispose();controls.dispose();scene.traverse(o=>o.geometry?.dispose());for(const v of materials.values())v.dispose();
+    dispose(){renderer.domElement.removeEventListener('wheel',adjustPipes,true);outline(null);railGeometry.dispose();railMaterial.dispose();controls.dispose();scene.traverse(o=>o.geometry?.dispose());for(const v of materials.values())v.dispose();
       for(const v of items.values())v.front.dispose();renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
 }
