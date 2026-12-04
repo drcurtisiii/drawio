@@ -55,7 +55,10 @@ export function makeCamera(host,width,height,nodes,edges){
   }
   function decal(canvas,w,h,position){
     const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
-    const material=new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,toneMapped:false});
+    // Sharper text when the face is seen at a slant.
+    map.anisotropy=renderer.capabilities.getMaxAnisotropy();
+    // Labels sit a hair in front of their block face. Pull them forward in depth as well, so the two never flicker through each other.
+    const material=new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4});
     const mesh=new T.Mesh(new T.PlaneGeometry(w,h),material);
     mesh.position.copy(position);scene.add(mesh);decals.push(mesh);return mesh;
   }
@@ -115,7 +118,15 @@ export function makeCamera(host,width,height,nodes,edges){
     }
   }
   const ray=new T.Raycaster();let focused=null;
-  function render(){renderer.render(scene,camera);}
+  // The depth range is fitted to the diagram on every frame. A fixed range of 0.1 to 1e8 left too little depth precision
+  // to separate a label from the face under it, which showed as washed-out, streaky blocks at some angles.
+  // The diagram fills width x height around the origin, and blocks reach 80 deep behind it (frames and labels a little in front).
+  const center=new T.Vector3(0,0,-40),reach=Math.max(50,Math.hypot(width,height,120)/2)*1.1;
+  function fitDepth(){
+    const distance=camera.position.distanceTo(center);
+    camera.near=Math.max(1,distance-reach,distance/2000);camera.far=distance+reach+1;camera.updateProjectionMatrix();
+  }
+  function render(){fitDepth();renderer.render(scene,camera);}
   function resize(){const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;
     camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h);render();}
   function fit(){const span=Math.max(height,width/camera.aspect,50);controls.target.set(0,0,0);
