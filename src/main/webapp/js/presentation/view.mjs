@@ -116,6 +116,16 @@ function withRoom(graph,marked,draw){
   try{refresh();return draw();}
   finally{if(own)graph.getCellStyle=original;else delete graph.getCellStyle;refresh();}
 }
+// The page color chosen in draw.io (Format panel > Background), resolved to plain rgb() so 2D and 3D can both use it.
+// "None" falls back to draw.io's own page color, which follows light/dark mode.
+function pageColor(graph){
+  const bg=graph.background,raw=bg&&bg!=='none'&&bg!=='transparent'?bg:graph.defaultPageBackgroundColor;
+  const probe=document.createElement('span');probe.style.color='rgb(255, 255, 255)';probe.style.color=raw||'';
+  document.body.append(probe);const c=getComputedStyle(probe).color;probe.remove();
+  const m=c.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/);
+  return m&&(m[4]===undefined||Number(m[4])>0)?`rgb(${m[1]}, ${m[2]}, ${m[3]})`:'rgb(255, 255, 255)';
+}
+
 export async function present(ui,switchPage){
   makeRoom(ui.editor.graph);
   const graph=ui.editor.graph,bounds=graph.getGraphBounds(),scale=graph.view.scale;
@@ -130,7 +140,8 @@ export async function present(ui,switchPage){
   }));
   // Draw the diagram with the label of each marked node kept clear of its marker. The diagram itself is not changed:
   // only the styles the view uses for this one drawing.
-  const svg=withRoom(graph,marked,()=>graph.getSvg('#ffffff',1,0,false,false,true));
+  const page=pageColor(graph);
+  const svg=withRoom(graph,marked,()=>graph.getSvg(page,1,0,false,false,true));
   const W=parseFloat(svg.getAttribute('width'))||1,H=parseFloat(svg.getAttribute('height'))||1;
   const nodes=[],edges=[];
   const coord=p=>({x:(p.x-bounds.x)/scale,y:(p.y-bounds.y)/scale});
@@ -143,7 +154,7 @@ export async function present(ui,switchPage){
   });
   const routes=planRoutes(nodes,edges);
   const d=el('dialog',document.body);d.className='clf-present clf-ui';
-  const toolbar=el('header',d),body=el('main',d),stage=el('div',body);stage.className='stage';stage.tabIndex=0;
+  const toolbar=el('header',d),body=el('main',d),stage=el('div',body);stage.className='stage';stage.tabIndex=0;stage.style.background=page;
   const flat=el('div',stage),space=el('div',stage);flat.className='projection';space.className='projection';space.hidden=true;
   const flatSvg=document.importNode(svg,true);flat.append(flatSvg);
   let selected=nodes.find(n=>n.cell===graph.getSelectionCell()),index=0,split=false,three=false,modal=false,camera,loading,flatZoom=1,dx=0,dy=0,activeUrl,shown='',returnFocus;
@@ -261,7 +272,7 @@ export async function present(ui,switchPage){
     body.classList.toggle('split',split);divider.hidden=!split;panel.hidden=!split&&!modal;close.hidden=split;open.hidden=split;display();resize();}
   arrangement.onchange=()=>{split=arrangement.value==='Split';modal=false;layout();syncModes();};
   renderer.onchange=async()=>{three=renderer.value==='3D';space.hidden=!three;flat.hidden=three;resize();syncModes();
-    if(three&&!camera&&!loading){loading=true;try{const {makeCamera}=await import('./camera.mjs');const c=await makeCamera(space,W,H,nodes,edges);if(!d.open)c.dispose();else {camera=c;camera.focus(selected,true);}}
+    if(three&&!camera&&!loading){loading=true;try{const {makeCamera}=await import('./camera.mjs');const c=await makeCamera(space,W,H,nodes,edges,page);if(!d.open)c.dispose();else {camera=c;camera.focus(selected,true);}}
       catch(e){notice.textContent='3D unavailable: '+e.message;renderer.value='2D';three=false;space.hidden=true;flat.hidden=false;syncModes();}finally{loading=false;}}};
   let drag;
   divider.onpointerdown=e=>{e.preventDefault();divider.focus();body.classList.add("resizing");divider.setPointerCapture(e.pointerId);drag=e.pointerId;};

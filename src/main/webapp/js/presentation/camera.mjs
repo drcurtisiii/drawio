@@ -18,9 +18,9 @@ function bodyGeometry(n,depth){
   return new T.ExtrudeGeometry(shape,{depth,bevelEnabled:false,curveSegments:16});
 }
 
-export function makeCamera(host,width,height,nodes,edges){
+export function makeCamera(host,width,height,nodes,edges,background='rgb(255, 255, 255)'){
   const renderer=new T.WebGLRenderer({antialias:true});
-  renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setClearColor(0xe4edf2);
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setClearColor(background);
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(45,1,.1,1e8);
   host.append(renderer.domElement);
   const decals=[];
