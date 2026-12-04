@@ -179,7 +179,7 @@ export function attach(ui) {
       if(filename!==null&&(matches.length!==1||!canPreview(matches[0])))throw Error('Choose one uniquely named image, PDF or MP4 attached to this node.');
       if(all.some(file=>Boolean(file.preview)!==(file===matches[0]))){
         graph.setAttributeForCell(node,'clfExhibits',JSON.stringify(all.map(file=>({...file,preview:file===matches[0]}))));
-        if(presentation?.active)presentation.refreshMarker(nodeId);
+        if(presentation?.active)await presentation.refreshMarker(nodeId);
       }
       return {nodeId,filename,revision:await revision()};
     }

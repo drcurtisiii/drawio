@@ -21,7 +21,7 @@ with sync_playwright() as playwright:
     page.wait_for_timeout(1200)
     page.evaluate("""() => {
       const g=testEditor.editor.graph, parent=g.getDefaultParent();
-      const a=g.insertVertex(parent,'fixture-a','Evidence node',50,75,160,64);
+      const a=g.insertVertex(parent,'fixture-a','Evidence node',50,75,260,110);  // tall enough for a standard thumbnail, so presenting must not move anything
       const b=g.insertVertex(parent,'fixture-b','Empty node',440,280,100,60);
       const edge=g.insertEdge(parent,'fixture-edge','Connector',a,b);
       const geom=edge.geometry.clone();geom.points=[new mxPoint(300,90),new mxPoint(300,310)];g.model.setGeometry(edge,geom);

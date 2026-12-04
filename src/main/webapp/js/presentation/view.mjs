@@ -47,13 +47,13 @@ function lines(graph,c){
   doc.body.querySelectorAll('div,p,li').forEach(b=>b.prepend('\n'));
   return doc.body.textContent.replace(/[ \t]+\n/g,'\n').replace(/\n{2,}/g,'\n').trim()||c.id;
 }
-// An attachment marker sits inside its node at the right edge: the whole first page or picture when the node has a
-// thumbnail, otherwise a small paperclip in the corner. The label wraps in the space left of it.
-const PAD=6;
+// An attachment marker sits inside its node at the right edge: a thumbnail of the first page or picture when the node
+// has one, otherwise a small paperclip in the corner. The label wraps in the space left of it.
+// Every thumbnail is the same size: a letter-shaped page (8.5 x 11). A picture is fitted whole inside that same frame.
+const PAD=6,THUMB_H=90,THUMB_W=Math.round(THUMB_H*8.5/11),NEEDED_H=THUMB_H+2*PAD;
 function slot(w,h,img){
   if(img){
-    let bh=Math.max(12,h-2*PAD),bw=bh*img.width/img.height;
-    if(bw>w*.4){bw=w*.4;bh=bw*img.height/img.width;}
+    const k=Math.min(1,w*.4/THUMB_W,(h-2*PAD)/THUMB_H),bw=THUMB_W*k,bh=THUMB_H*k;
     return {w:bw,h:bh,x:w/2-PAD-bw/2,y:0,reserve:bw+PAD};
   }
   const s=Math.max(10,Math.min(22,h-2*PAD,w*.25));
@@ -65,9 +65,44 @@ function markerCanvas(img,box){
   canvas.width=Math.max(1,Math.round(box.w*k));canvas.height=Math.max(1,Math.round(box.h*k));
   const ctx=canvas.getContext('2d');
   ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
-  ctx.drawImage(img,0,0,canvas.width,canvas.height);
+  const fit=Math.min(canvas.width/img.width,canvas.height/img.height),iw=img.width*fit,ih=img.height*fit;
+  ctx.drawImage(img,(canvas.width-iw)/2,(canvas.height-ih)/2,iw,ih);
   ctx.strokeStyle='#7d8b96';ctx.lineWidth=Math.max(1,k*.75);ctx.strokeRect(0,0,canvas.width,canvas.height);
   return canvas;
+}
+// A node with a thumbnail that is too short for the standard size grows taller, in the diagram itself (one undoable
+// step). Everything below it in its column moves down by the same amount, waypoints included, and any box that
+// holds it grows with it, so nothing ends up overlapping.
+function makeRoom(graph){
+  if(!graph.isEnabled())return; // a view-only link never changes the diagram
+  const model=graph.model,short=[];
+  graph.view.states.visit((id,s)=>{
+    const c=s.cell,geo=model.getGeometry(c);
+    if(model.isVertex(c)&&geo&&!geo.relative&&geo.height<NEEDED_H&&files(graph,c).some(f=>f.preview&&canPreview(f)))short.push(c);
+  });
+  if(!short.length)return;
+  short.sort((a,b)=>model.getGeometry(a).y-model.getGeometry(b).y);
+  model.beginUpdate();
+  try{
+    for(const cell of short){
+      const geo=model.getGeometry(cell),dy=NEEDED_H-geo.height,bottom=geo.y+geo.height,left=geo.x,right=geo.x+geo.width;
+      const overlaps=(x,w)=>x<right&&x+w>left,parent=model.getParent(cell);
+      for(const other of model.getChildren(parent)||[]){
+        if(other===cell)continue;
+        const g=model.getGeometry(other);if(!g)continue;
+        if(model.isVertex(other)&&!g.relative&&g.y>=bottom-1&&overlaps(g.x,g.width)){
+          const moved=g.clone();moved.y+=dy;model.setGeometry(other,moved);
+        }else if(model.isEdge(other)&&g.points?.some(p=>p.y>=bottom-1&&p.x>=left&&p.x<=right)){
+          const moved=g.clone();moved.points=g.points.map(p=>p.y>=bottom-1&&p.x>=left&&p.x<=right?new mxPoint(p.x,p.y+dy):p);model.setGeometry(other,moved);
+        }
+      }
+      const grown=geo.clone();grown.height=NEEDED_H;model.setGeometry(cell,grown);
+      for(let box=parent;box&&model.isVertex(box);box=model.getParent(box)){
+        const g=model.getGeometry(box);if(!g)break;
+        const taller=g.clone();taller.height+=dy;model.setGeometry(box,taller);
+      }
+    }
+  }finally{model.endUpdate();}
 }
 // Runs draw() while the view gives each marked node extra right-hand label spacing, then puts the view back.
 function withRoom(graph,marked,draw){
@@ -82,6 +117,7 @@ function withRoom(graph,marked,draw){
   finally{if(own)graph.getCellStyle=original;else delete graph.getCellStyle;refresh();}
 }
 export async function present(ui,switchPage){
+  makeRoom(ui.editor.graph);
   const graph=ui.editor.graph,bounds=graph.getGraphBounds(),scale=graph.view.scale;
   // Load every thumbnail first, so each node knows how much room its marker takes before the diagram is drawn.
   const marked=new Map(),vertices=[];
@@ -259,7 +295,7 @@ export async function present(ui,switchPage){
       exhibit:exhibit?.name,viewer:panel.hidden?null:(media.querySelector('iframe, .pdf-pages canvas')||media.firstElementChild)?.tagName.toLowerCase()};
   }
   return {
-    refreshMarker(id){const node=nodes.find(n=>n.id===id);if(node)updateMarker(node);},
+    refreshMarker(id){const node=nodes.find(n=>n.id===id);return node?updateMarker(node):Promise.resolve();},
     get active(){return d.open;},state,navigate,close:()=>d.close(),
     async setMode(render,layoutName){
       if(!['2D','3D'].includes(render)||!['Regular','Split'].includes(layoutName))throw Error('Invalid presentation mode');
