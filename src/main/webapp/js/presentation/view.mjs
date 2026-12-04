@@ -141,7 +141,9 @@ export async function present(ui,switchPage){
   // Draw the diagram with the label of each marked node kept clear of its marker. The diagram itself is not changed:
   // only the styles the view uses for this one drawing.
   const page=pageColor(graph);
-  const svg=withRoom(graph,marked,()=>graph.getSvg(page,1,0,false,false,true));
+  // No background rect in the SVG: draw.io writes it as light-dark(color, inverted), which shows the inverted (pale)
+  // side when the editor is in dark mode. The stage behind the SVG carries the page color instead.
+  const svg=withRoom(graph,marked,()=>graph.getSvg(null,1,0,false,false,true));
   const W=parseFloat(svg.getAttribute('width'))||1,H=parseFloat(svg.getAttribute('height'))||1;
   const nodes=[],edges=[];
   const coord=p=>({x:(p.x-bounds.x)/scale,y:(p.y-bounds.y)/scale});
