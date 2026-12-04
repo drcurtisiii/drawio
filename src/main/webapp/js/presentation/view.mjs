@@ -40,15 +40,67 @@ export function exhibits(ui){
   const foot=el('div',d);foot.className='clf-actions';button(foot,'Done',()=>d.close()).className='clf-primary';
   d.onclose=()=>d.remove();draw();d.showModal();
 }
-export function present(ui,switchPage){
+// Label text with its line breaks kept, for the 3D faces.
+function lines(graph,c){
+  const doc=new DOMParser().parseFromString(graph.getLabel(c),'text/html');
+  doc.body.querySelectorAll('br').forEach(b=>b.replaceWith('\n'));
+  doc.body.querySelectorAll('div,p,li').forEach(b=>b.prepend('\n'));
+  return doc.body.textContent.replace(/[ \t]+\n/g,'\n').replace(/\n{2,}/g,'\n').trim()||c.id;
+}
+// An attachment marker sits inside its node at the right edge: the whole first page or picture when the node has a
+// thumbnail, otherwise a small paperclip in the corner. The label wraps in the space left of it.
+const PAD=6;
+function slot(w,h,img){
+  if(img){
+    let bh=Math.max(12,h-2*PAD),bw=bh*img.width/img.height;
+    if(bw>w*.4){bw=w*.4;bh=bw*img.height/img.width;}
+    return {w:bw,h:bh,x:w/2-PAD-bw/2,y:0,reserve:bw+PAD};
+  }
+  const s=Math.max(10,Math.min(22,h-2*PAD,w*.25));
+  return {w:s,h:s,x:w/2-PAD-s/2,y:h/2-PAD-s/2,reserve:s+PAD};
+}
+function markerCanvas(img,box){
+  if(!img)return badge();
+  const k=Math.min(4,1200/Math.max(box.w,box.h)),canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(box.w*k));canvas.height=Math.max(1,Math.round(box.h*k));
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(img,0,0,canvas.width,canvas.height);
+  ctx.strokeStyle='#7d8b96';ctx.lineWidth=Math.max(1,k*.75);ctx.strokeRect(0,0,canvas.width,canvas.height);
+  return canvas;
+}
+// Runs draw() while the view gives each marked node extra right-hand label spacing, then puts the view back.
+function withRoom(graph,marked,draw){
+  if(!marked.size)return draw();
+  const view=graph.view,own=Object.prototype.hasOwnProperty.call(graph,'getCellStyle'),original=graph.getCellStyle;
+  const refresh=()=>{for(const cell of marked.keys()){view.invalidate(cell,true,true);const s=view.getState(cell);if(s)s.invalidStyle=true;}view.validate();};
+  graph.getCellStyle=function(cell,...rest){
+    const style=original.call(this,cell,...rest),info=marked.get(cell);
+    return info?{...style,spacingRight:(Number(style.spacingRight)||0)+info.box.reserve}:style;
+  };
+  try{refresh();return draw();}
+  finally{if(own)graph.getCellStyle=original;else delete graph.getCellStyle;refresh();}
+}
+export async function present(ui,switchPage){
   const graph=ui.editor.graph,bounds=graph.getGraphBounds(),scale=graph.view.scale;
-  const svg=graph.getSvg('#ffffff',1,0,false,false,true);
+  // Load every thumbnail first, so each node knows how much room its marker takes before the diagram is drawn.
+  const marked=new Map(),vertices=[];
+  graph.view.states.visit((id,s)=>{if(graph.model.isVertex(s.cell))vertices.push(s);});
+  await Promise.all(vertices.map(async s=>{
+    const all=files(graph,s.cell);if(!all.length)return;
+    const preview=all.find(f=>f.preview&&canPreview(f));
+    const img=preview?await thumbnail(preview).catch(()=>null):null;
+    marked.set(s.cell,{count:all.length,img,box:slot(s.width/scale,s.height/scale,img)});
+  }));
+  // Draw the diagram with the label of each marked node kept clear of its marker. The diagram itself is not changed:
+  // only the styles the view uses for this one drawing.
+  const svg=withRoom(graph,marked,()=>graph.getSvg('#ffffff',1,0,false,false,true));
   const W=parseFloat(svg.getAttribute('width'))||1,H=parseFloat(svg.getAttribute('height'))||1;
   const nodes=[],edges=[];
   const coord=p=>({x:(p.x-bounds.x)/scale,y:(p.y-bounds.y)/scale});
   graph.view.states.visit((id,s)=>{
     if(graph.model.isVertex(s.cell))nodes.push({id:s.cell.id,cell:s.cell,...coord(s),w:s.width/scale,h:s.height/scale,
-      label:name(graph,s.cell),style:s.style});
+      label:lines(graph,s.cell),style:s.style});
     if(graph.model.isEdge(s.cell))edges.push({source:s.visibleSourceState?.cell.id??s.cell.source?.id,
       target:s.visibleTargetState?.cell.id??s.cell.target?.id,points:(s.absolutePoints||[]).filter(Boolean).map(coord),
       label:s.cell.value?name(graph,s.cell):'',labelPoint:s.absoluteOffset&&coord(s.absoluteOffset),style:s.style});
@@ -59,28 +111,25 @@ export function present(ui,switchPage){
   const flat=el('div',stage),space=el('div',stage);flat.className='projection';space.className='projection';space.hidden=true;
   const flatSvg=document.importNode(svg,true);flat.append(flatSvg);
   let selected=nodes.find(n=>n.cell===graph.getSelectionCell()),index=0,split=false,three=false,modal=false,camera,loading,flatZoom=1,dx=0,dy=0,activeUrl,shown='',returnFocus;
-  function updateMarker(n){
-    const all=files(graph,n.cell);if(!all.length)return;
-    const preview=all.find(f=>f.preview&&canPreview(f));
-    const size=Math.max(12,Math.min(preview?40:20,n.w/3,n.h/2));
-    n.badgeSize=size;n.badge=badge();
+  function placeMarker(n,info){
+    if(!info){n.mark?.remove();n.mark=n.badge=n.box=null;camera?.refreshBadge(n);return;}
+    n.box=info.box;n.badge=markerCanvas(info.img,n.box);
     const mark=n.mark||=document.createElementNS('http://www.w3.org/2000/svg','image');
-    mark.setAttribute('aria-label',all.length+' attached exhibit'+(all.length===1?'':'s'));
-    mark.setAttribute('x',n.x+n.w-size);mark.setAttribute('y',n.y-size);
-    mark.setAttribute('width',size);mark.setAttribute('height',size);
+    mark.setAttribute('aria-label',info.count+' attached exhibit'+(info.count===1?'':'s'));
+    mark.setAttribute('x',n.x+n.w/2+n.box.x-n.box.w/2);mark.setAttribute('y',n.y+n.h/2-n.box.y-n.box.h/2);
+    mark.setAttribute('width',n.box.w);mark.setAttribute('height',n.box.h);
     if(Number(n.style.rotation))mark.setAttribute('transform','rotate('+Number(n.style.rotation)+' '+(n.x+n.w/2)+' '+(n.y+n.h/2)+')');
     mark.setAttribute('href',n.badge.toDataURL());flatSvg.append(mark);
     camera?.refreshBadge(n);
-    const canvas=n.badge;
-    if(preview)thumbnail(preview).then(img=>{
-      if(!d.open||canvas!==n.badge)return;
-      const ctx=n.badge.getContext('2d'),k=92/Math.max(img.width,img.height);
-      ctx.fillStyle='white';ctx.fillRect(0,0,96,96);
-      ctx.drawImage(img,(96-img.width*k)/2,(96-img.height*k)/2,img.width*k,img.height*k);
-      mark.setAttribute('href',n.badge.toDataURL());camera?.refreshBadge(n);
-    }).catch(()=>{ /* Keep the paperclip for unreadable media. */ });
   }
-  nodes.forEach(updateMarker);
+  // After an exhibit change during the presentation. The marker updates now; the label makes room for a new or
+  // larger marker the next time the presentation opens.
+  async function updateMarker(n){
+    const all=files(graph,n.cell),preview=all.find(f=>f.preview&&canPreview(f));
+    const img=preview?await thumbnail(preview).catch(()=>null):null;
+    if(d.open)placeMarker(n,all.length?{count:all.length,img,box:slot(n.w,n.h,img)}:null);
+  }
+  for(const n of nodes)if(marked.has(n.cell))placeMarker(n,marked.get(n.cell));
   const divider=el('div',body);divider.className='grip';divider.tabIndex=0;divider.setAttribute('role','separator');divider.setAttribute('aria-label','Resize diagram and exhibit');divider.setAttribute('aria-orientation','vertical');
   for(const [key,val] of [['min',15],['max',85]])divider.setAttribute('aria-value'+key,val);
   const panel=el('section',body),heading=el('strong',panel),fileList=el('select',panel),media=el('div',panel);panel.className='exhibit';media.className='media';fileList.ariaLabel='Exhibit';

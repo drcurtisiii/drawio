@@ -65,13 +65,16 @@ export function attach(ui) {
     const {exhibits}=await import('./presentation/view.mjs');
     dialog.close();exhibits(ui);
   });
-  let presentation,upload;
+  let presentation,upload,starting;
+  // Opening takes a moment (attachment thumbnails load first), so a second click waits for the first.
   async function startPresentation(){
     if(presentation?.active)return presentation;
-    const {present}=await import('./presentation/view.mjs');
-    if(dialog.open) dialog.close();
-    presentation=present(ui,switchPresentationPage);
-    return presentation;
+    starting||=(async()=>{
+      const {present}=await import('./presentation/view.mjs');
+      if(dialog.open) dialog.close();
+      return presentation=await present(ui,switchPresentationPage);
+    })().finally(()=>{starting=null;});
+    return starting;
   }
   async function switchPresentationPage(id,renderer,layout){
     if(id&&ui.currentPage?.getId()!==id){

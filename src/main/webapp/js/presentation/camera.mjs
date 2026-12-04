@@ -62,6 +62,8 @@ export function makeCamera(host,width,height,nodes,edges){
     const mesh=new T.Mesh(new T.PlaneGeometry(w,h),material);
     mesh.position.copy(position);scene.add(mesh);decals.push(mesh);return mesh;
   }
+  // Marker on the block's front face (block-local: the face is at z = depth), sized and placed by n.box.
+  function placeMark(mark,n,depth){mark.scale.set(n.box.w,n.box.h,1);mark.position.set(n.box.x,n.box.y,depth+.2);}
   const pipes=[],joints=[];
   for(const edge of edges){
     const radius=Math.max(2,Number(edge.style.strokeWidth)||1),mat=material(color(edge.style.strokeColor,'#547186'));
@@ -89,12 +91,13 @@ export function makeCamera(host,width,height,nodes,edges){
     mesh.position.copy(point(n.x+n.w/2,n.y+n.h/2,-depth/2+up));
     mesh.rotation.z=-(Number(n.style.rotation)||0)*Math.PI/180;mesh.userData.node=n;
     scene.add(mesh);pickable.push(mesh);items.set(n.id,{mesh,front,depth});
-    const face=label(n.label,n.w,n.h,point(n.x+n.w/2,n.y+n.h/2,depth/2+up+.15),n.style);
-    if(face)face.rotation.z=mesh.rotation.z;
+    // The face text keeps clear of an attachment marker at the right edge, as in 2D.
+    const room=n.box?.reserve||0;
+    const face=label(n.label,Math.max(1,n.w-room),n.h,new T.Vector3(-room/2,0,depth+.15),n.style);
+    if(face){scene.remove(face);mesh.add(face);}
     if(n.badge){
-      const mark=decal(n.badge,n.badgeSize,n.badgeSize,new T.Vector3());
-      mesh.add(mark);mark.position.set(n.w/2-n.badgeSize/2,n.h/2+n.badgeSize/2,depth+.2);
-      items.get(n.id).mark=mark;
+      const mark=decal(n.badge,1,1,new T.Vector3());scene.remove(mark);mesh.add(mark);
+      items.get(n.id).mark=mark;placeMark(mark,n,depth);
     }
   }
   // One reusable frame: four rails parallel to each local axis.
@@ -163,11 +166,13 @@ export function makeCamera(host,width,height,nodes,edges){
   renderer.domElement.addEventListener('wheel',adjustPipes,{capture:true,passive:false});
   controls.addEventListener('change',render);resize();fit();
   return {refreshBadge(n){
-    const mark=items.get(n.id)?.mark;if(!mark)return;
-    const scale=n.badgeSize/mark.geometry.parameters.width;
-    mark.scale.set(scale,scale,1);
-    mark.position.x=n.w/2-n.badgeSize/2;mark.position.y=n.h/2+n.badgeSize/2;
-    mark.material.map.image=n.badge;mark.material.map.needsUpdate=true;render();
+    const item=items.get(n.id);if(!item)return;
+    if(!n.badge){if(item.mark)item.mark.visible=false;render();return;}
+    if(!item.mark){item.mark=decal(n.badge,1,1,new T.Vector3());scene.remove(item.mark);item.mesh.add(item.mark);}
+    item.mark.visible=true;placeMark(item.mark,n,item.depth);
+    item.mark.material.map.dispose();item.mark.material.map=new T.CanvasTexture(n.badge);
+    item.mark.material.map.colorSpace=T.SRGBColorSpace;item.mark.material.map.anisotropy=renderer.capabilities.getMaxAnisotropy();
+    item.mark.material.needsUpdate=true;render();
   },resize,fit,zoom,pick,focus,status:()=>({orbitNode:focused,solids:items.size,connectors:edges.length}),
     dispose(){renderer.domElement.removeEventListener('wheel',adjustPipes,true);outline(null);for(const m of decals){m.material.map.dispose();m.material.dispose();}railGeometry.dispose();railMaterial.dispose();controls.dispose();scene.traverse(o=>o.geometry?.dispose());for(const v of materials.values())v.dispose();
       for(const v of items.values())v.front.dispose();renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
