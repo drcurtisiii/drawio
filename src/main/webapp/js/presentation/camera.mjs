@@ -76,15 +76,20 @@ export function makeCamera(host,width,height,nodes,edges){
     }
     if(edge.label&&edge.labelPoint)label(edge.label,160,36,point(edge.labelPoint.x,edge.labelPoint.y,4),edge.style);
   }
+  // A box drawn inside a bigger box (a lane, a group) would share its front face and flicker through it.
+  // Each box comes forward a step for every box that contains it, so the inner one always sits in front.
+  const STEP=6,inside=(a,b)=>a!==b&&b.w*b.h>a.w*a.h&&a.x>=b.x-.5&&a.y>=b.y-.5&&a.x+a.w<=b.x+b.w+.5&&a.y+a.h<=b.y+b.h+.5;
+  const lift=new Map(nodes.map(n=>[n,nodes.filter(o=>inside(n,o)).length*STEP]));
+  const maxLift=Math.max(0,...lift.values());
   for(const n of nodes){
-    const depth=80;
+    const depth=80,up=lift.get(n);
     const front=new T.MeshStandardMaterial({color:color(n.style.fillColor,'#edf4fa'),roughness:.8});
     const side=material(color(n.style.strokeColor,'#536e80'));
     const mesh=new T.Mesh(bodyGeometry(n,depth),[front,side]);
-    mesh.position.copy(point(n.x+n.w/2,n.y+n.h/2,-depth/2));
+    mesh.position.copy(point(n.x+n.w/2,n.y+n.h/2,-depth/2+up));
     mesh.rotation.z=-(Number(n.style.rotation)||0)*Math.PI/180;mesh.userData.node=n;
     scene.add(mesh);pickable.push(mesh);items.set(n.id,{mesh,front,depth});
-    const face=label(n.label,n.w,n.h,point(n.x+n.w/2,n.y+n.h/2,depth/2+.15),n.style);
+    const face=label(n.label,n.w,n.h,point(n.x+n.w/2,n.y+n.h/2,depth/2+up+.15),n.style);
     if(face)face.rotation.z=mesh.rotation.z;
     if(n.badge){
       const mark=decal(n.badge,n.badgeSize,n.badgeSize,new T.Vector3());
@@ -121,7 +126,7 @@ export function makeCamera(host,width,height,nodes,edges){
   // The depth range is fitted to the diagram on every frame. A fixed range of 0.1 to 1e8 left too little depth precision
   // to separate a label from the face under it, which showed as washed-out, streaky blocks at some angles.
   // The diagram fills width x height around the origin, and blocks reach 80 deep behind it (frames and labels a little in front).
-  const center=new T.Vector3(0,0,-40),reach=Math.max(50,Math.hypot(width,height,120)/2)*1.1;
+  const center=new T.Vector3(0,0,-40),reach=Math.max(50,Math.hypot(width,height,120+maxLift)/2)*1.1;
   function fitDepth(){
     const distance=camera.position.distanceTo(center);
     camera.near=Math.max(1,distance-reach,distance/2000);camera.far=distance+reach+1;camera.updateProjectionMatrix();
