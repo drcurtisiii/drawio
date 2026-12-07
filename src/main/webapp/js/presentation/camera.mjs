@@ -71,20 +71,48 @@ export function makeCamera(host,width,height,nodes,edges,background='rgb(255, 25
   }
   // Marker on the block's front face (block-local: the face is at z = depth), sized and placed by n.box.
   function placeMark(mark,n,depth){mark.scale.set(n.box.w,n.box.h,1);mark.position.set(n.box.x,n.box.y,depth+.2);}
-  const pipes=[],joints=[],tags=[],TAG_DEPTH=5;
+  const pipes=[],joints=[],tags=[],arrows=[],TAG_DEPTH=5;
+  // An arrowhead in 2D (draw.io's startArrow/endArrow, anything but none) is a cone in 3D, tip on the box.
+  const coneGeometry=new T.CylinderGeometry(0,1,1,16);
+  const hasArrow=v=>!!v&&v!=='none';
   for(const edge of edges){
     const radius=Math.max(2,Number(edge.style.strokeWidth)||1),mat=material(color(edge.style.strokeColor,'#547186'));
-    const pts=edge.points.map(p=>point(p.x,p.y,0));
+    const pts=edge.points.map(p=>point(p.x,p.y,0)),segs=[];
     for(let i=1;i<pts.length;i++){
       const delta=pts[i].clone().sub(pts[i-1]),length=delta.length();if(length<.001)continue;
       const pipe=new T.Mesh(new T.CylinderGeometry(radius,radius,length,10),mat);
       pipes.push(pipe);pipe.scale.set(pipeScale,1,pipeScale);
       pipe.position.copy(pts[i-1]).addScaledVector(delta,.5);
-      pipe.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize());scene.add(pipe);
+      const dir=delta.clone().normalize();
+      pipe.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),dir);scene.add(pipe);
+      segs.push({pipe,from:pts[i-1],to:pts[i],dir,length});
       if(i<pts.length-1){const joint=new T.Mesh(new T.SphereGeometry(radius,10,8),mat);joints.push(joint);joint.scale.setScalar(pipeScale);joint.position.copy(pts[i]);scene.add(joint);}
+    }
+    if(segs.length){
+      if(hasArrow(edge.style.endArrow))arrows.push({seg:segs.at(-1),end:true,radius,cone:new T.Mesh(coneGeometry,mat)});
+      if(hasArrow(edge.style.startArrow))arrows.push({seg:segs[0],end:false,radius,cone:new T.Mesh(coneGeometry,mat)});
     }
     if(edge.label&&edge.labelPoint)tag(edge,radius);
   }
+  // Size each cone to the pipe's current thickness and shorten its pipe so the cone, not the pipe, meets the box.
+  function placeArrows(){
+    for(const s of new Set(arrows.map(a=>a.seg)))s.cutStart=s.cutEnd=0;
+    for(const a of arrows){
+      const r=a.radius*pipeScale,len=Math.min(a.seg.length*.35,Math.max(10,r*4.5)),tip=a.end?a.seg.to:a.seg.from;
+      const back=a.end?a.seg.dir.clone().negate():a.seg.dir.clone();
+      a.cone.scale.set(r*2.1,len,r*2.1);
+      a.cone.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),back.clone().negate());
+      a.cone.position.copy(tip).addScaledVector(back,len/2);
+      if(!a.cone.parent)scene.add(a.cone);
+      if(a.end)a.seg.cutEnd=len*.6;else a.seg.cutStart=len*.6;
+    }
+    for(const s of new Set(arrows.map(a=>a.seg))){
+      const keep=Math.max(.001,s.length-s.cutStart-s.cutEnd);
+      s.pipe.scale.y=keep/s.length;
+      s.pipe.position.copy(s.from).addScaledVector(s.dir,s.cutStart+keep/2);
+    }
+  }
+  placeArrows();
   // A connector's words sit on a small raised tag in front of the pipe, so the pipe never covers them.
   // The tag is sized to its text and moves forward when the pipes are thickened (Shift+wheel).
   function tag(edge,radius){
@@ -188,6 +216,7 @@ export function makeCamera(host,width,height,nodes,edges,background='rgb(255, 25
     for(const pipe of pipes)pipe.scale.set(pipeScale,1,pipeScale);
     for(const joint of joints)joint.scale.setScalar(pipeScale);
     for(const t of tags)placeTag(t);
+    placeArrows();
     render();
   }
   renderer.domElement.addEventListener('wheel',adjustPipes,{capture:true,passive:false});
