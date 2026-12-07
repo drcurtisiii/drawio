@@ -3,6 +3,13 @@ import * as T from './three.mjs';
 let pipeScale=Math.exp(.33);
 
 function color(value,fallback){return value&&CSS.supports('color',value)?value:fallback;}
+// WCAG contrast ratio of two CSS colors (a 2D context normalizes them to #rrggbb).
+function contrast(ctx,a,b){
+  const lum=c=>{ctx.fillStyle='#000';ctx.fillStyle=c;const h=String(ctx.fillStyle);if(!/^#[0-9a-f]{6}$/i.test(h))return 0;
+    const [r,g,bl]=[1,3,5].map(i=>{const v=parseInt(h.slice(i,i+2),16)/255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4;});
+    return .2126*r+.7152*g+.0722*bl;};
+  const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);
+}
 function bodyGeometry(n,depth){
   const w=Math.max(1,n.w),h=Math.max(1,n.h),shape=new T.Shape();
   if(n.style.shape==='ellipse')shape.absellipse(0,0,w/2,h/2,0,2*Math.PI,false,0);
@@ -64,7 +71,7 @@ export function makeCamera(host,width,height,nodes,edges,background='rgb(255, 25
   }
   // Marker on the block's front face (block-local: the face is at z = depth), sized and placed by n.box.
   function placeMark(mark,n,depth){mark.scale.set(n.box.w,n.box.h,1);mark.position.set(n.box.x,n.box.y,depth+.2);}
-  const pipes=[],joints=[];
+  const pipes=[],joints=[],tags=[],TAG_DEPTH=5;
   for(const edge of edges){
     const radius=Math.max(2,Number(edge.style.strokeWidth)||1),mat=material(color(edge.style.strokeColor,'#547186'));
     const pts=edge.points.map(p=>point(p.x,p.y,0));
@@ -76,8 +83,27 @@ export function makeCamera(host,width,height,nodes,edges,background='rgb(255, 25
       pipe.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize());scene.add(pipe);
       if(i<pts.length-1){const joint=new T.Mesh(new T.SphereGeometry(radius,10,8),mat);joints.push(joint);joint.scale.setScalar(pipeScale);joint.position.copy(pts[i]);scene.add(joint);}
     }
-    if(edge.label&&edge.labelPoint)label(edge.label,160,36,point(edge.labelPoint.x,edge.labelPoint.y,4),edge.style);
+    if(edge.label&&edge.labelPoint)tag(edge,radius);
   }
+  // A connector's words sit on a small raised tag in front of the pipe, so the pipe never covers them.
+  // The tag is sized to its text and moves forward when the pipes are thickened (Shift+wheel).
+  function tag(edge,radius){
+    const style=edge.style,size=Number(style.fontSize)||12,ctx=document.createElement('canvas').getContext('2d');
+    ctx.font=((Number(style.fontStyle)&1)?'bold ':'')+size+'px Arial';
+    const words=edge.label.split('\n'),wide=Math.max(...words.map(t=>ctx.measureText(t).width));
+    const w=Math.min(260,Math.ceil(wide)+18),rows=Math.max(words.length,Math.ceil(wide/(w-18)));
+    const h=Math.ceil(rows*size*1.12+12);
+    const fill=color(style.labelBackgroundColor!=='none'&&style.labelBackgroundColor,'#ffffff');
+    const block=new T.Mesh(bodyGeometry({w,h,style:{rounded:'1'}},TAG_DEPTH),
+      [new T.MeshStandardMaterial({color:fill,roughness:.8}),material(color(style.strokeColor,'#547186'))]);
+    // Keep the words readable on the tag: a pale label color on a pale tag switches to dark ink.
+    const ink=color(style.fontColor,'#162532'),fontColor=contrast(ctx,ink,fill)<3?(contrast(ctx,'#162532',fill)>=3?'#162532':'#ffffff'):ink;
+    const text=label(edge.label,w,h,new T.Vector3(0,0,TAG_DEPTH+.15),{...style,fontColor,align:'center'});
+    if(text){scene.remove(text);block.add(text);}
+    const p=point(edge.labelPoint.x,edge.labelPoint.y,0);block.position.set(p.x,p.y,0);
+    scene.add(block);tags.push({block,radius});placeTag(tags.at(-1));
+  }
+  function placeTag(t){t.block.position.z=t.radius*pipeScale+1;}
   // A box drawn inside a bigger box (a lane, a group) would share its front face and flicker through it.
   // Each box comes forward a step for every box that contains it, so the inner one always sits in front.
   const STEP=6,inside=(a,b)=>a!==b&&b.w*b.h>a.w*a.h&&a.x>=b.x-.5&&a.y>=b.y-.5&&a.x+a.w<=b.x+b.w+.5&&a.y+a.h<=b.y+b.h+.5;
@@ -161,6 +187,7 @@ export function makeCamera(host,width,height,nodes,edges,background='rgb(255, 25
     pipeScale=Math.max(.25,Math.min(8,pipeScale*Math.exp(-delta*sensitivity)));
     for(const pipe of pipes)pipe.scale.set(pipeScale,1,pipeScale);
     for(const joint of joints)joint.scale.setScalar(pipeScale);
+    for(const t of tags)placeTag(t);
     render();
   }
   renderer.domElement.addEventListener('wheel',adjustPipes,{capture:true,passive:false});
