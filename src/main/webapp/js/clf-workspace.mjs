@@ -1,6 +1,7 @@
 import {canPreview} from './presentation/markers.mjs';
 import {driveClient} from './clf-drive.mjs';
 import {recovery} from './clf-recovery.mjs';
+import {withProgress,readText,readFile} from './clf-progress.mjs';
 import {createRelayClient} from './diagram-relay.mjs';
 
 export function attach(ui) {
@@ -304,9 +305,11 @@ export function attach(ui) {
       try{await dir.getFileHandle(name+'.drawio');throw Error('That name already exists. Choose another name.');}
       catch(error){if(error.name!=='NotFoundError')throw error;}
     }
-    const history=await (await dir.getDirectoryHandle('.diagram-versions',{create:true})).getDirectoryHandle(name,{create:true});
-    await write(history,new Date().toISOString().replaceAll(':','-')+'-'+crypto.randomUUID().slice(0,8)+'.drawio',data);
-    await write(dir,name+'.drawio',data);
+    await withProgress('Saving '+name+' to '+dir.name,async p=>{
+      const history=await (await dir.getDirectoryHandle('.diagram-versions',{create:true})).getDirectoryHandle(name,{create:true});
+      await write(history,new Date().toISOString().replaceAll(':','-')+'-'+crypto.randomUUID().slice(0,8)+'.drawio',data);p.set(.5);
+      await write(dir,name+'.drawio',data);
+    });
     synced={file,name};
     status.textContent='Diagram and version saved in '+dir.name;noteSaved(file,'the synced folder '+dir.name,name+'.drawio');
   });
@@ -334,15 +337,20 @@ export function attach(ui) {
     for await(const [id,h] of dir.entries())if(h.kind==='file')versions.push({id,label:id});
     versions.sort((a,b)=>b.id.localeCompare(a.id));
     const version=await choose(versions,'versions');
-    if(await restore(await (await (await dir.getFileHandle(version)).getFile()).text(),name+'.drawio'))synced={name,file:ui.getCurrentFile()};
+    const data=await withProgress('Opening '+name,async p=>readFile(await (await dir.getFileHandle(version)).getFile(),p.set));
+    if(await restore(data,name+'.drawio'))synced={name,file:ui.getCurrentFile()};
   });
   let accessKey, opened;
-  async function db(action,input={}){
+  // Every firm Dropbox request shows the loader (label), after the key is asked for, so the prompt is never behind it.
+  async function db(action,input={},label='Firm Dropbox'){
     accessKey ||= window.prompt('CLF Diagrams Dropbox access key');
     if(!accessKey)throw new DOMException('Cancelled','AbortError');
-    const r=await fetch('/api/dropbox/'+action,{method:'POST',headers:{Authorization:'Bearer '+accessKey,'Content-Type':'application/json'},body:JSON.stringify(input)});
-    const data=await r.json();if(!r.ok){if(r.status===401)accessKey=null;throw Error(data.error);}
-    return data;
+    const run=async p=>{
+      const r=await fetch('/api/dropbox/'+action,{method:'POST',headers:{Authorization:'Bearer '+accessKey,'Content-Type':'application/json'},body:JSON.stringify(input)});
+      const data=JSON.parse(await readText(r,p.set));if(!r.ok){if(r.status===401)accessKey=null;throw Error(data.error);}
+      return data;
+    };
+    return label===null?run({set(){}}):withProgress(label,run);
   }
   section('Firm Dropbox','Save to the firm database and keep every earlier version. Needs the workspace key.');
   const dbSave=button('Save to firm Dropbox',async()=>{
@@ -351,15 +359,15 @@ export function attach(ui) {
     const overwrite=await saveChoice(previous)==='overwrite';
     const name=overwrite?previous.name:differentName(projectName(),previous);
     const rev=overwrite?previous.rev:undefined;
-    const data=await db('save',{name,rev,xml:xml()});
+    const data=await db('save',{name,rev,xml:xml()},'Saving '+name+' to firm Dropbox');
     opened={name,rev:data.rev,file};status.textContent='Saved '+name+' to firm Dropbox.';noteSaved(file,'firm Dropbox',name);
   });
   const dbOpen=button('Open from firm Dropbox',async()=>{
-    const list=await db('list');
+    const list=await db('list',{},'Looking in firm Dropbox');
     const name=await choose(list.items.map(i=>({id:i.name,label:i.name})),'diagrams');
-    const versions=await db('versions',{name});
+    const versions=await db('versions',{name},'Listing versions of '+name);
     const rev=await choose(versions.items.map(i=>({id:i.rev,label:i.date+' · '+i.rev})),'versions');
-    const data=await db('open',{name,rev});
+    const data=await db('open',{name,rev},'Opening '+name);
     if(await restore(data.xml,name+'.drawio'))opened={name,rev:list.items.find(i=>i.name===name).rev,file:ui.getCurrentFile()};
   });
   button('Copy firm diagram link',async()=>{
@@ -373,7 +381,7 @@ export function attach(ui) {
     menu.onclick=async()=>{
       dialog.showModal();
       try {
-        const data=await db('open',{name:linkedName});
+        const data=await db('open',{name:linkedName},'Opening '+linkedName);
         if(await restore(data.xml,linkedName+'.drawio')){
           opened={name:linkedName,rev:data.rev,file:ui.getCurrentFile()};menu.textContent='Workspace';menu.onclick=showWorkspace;
         }
@@ -433,7 +441,7 @@ export function attach(ui) {
     if(!window.confirm((before?'Update the shared copy of this diagram?':'Share this diagram by link?')+' Anyone who has the link can view the diagram and its exhibits without signing in. They cannot change it.'))throw new DOMException('Cancelled','AbortError');
     const name=(previousDrive(file)?.name||file?.getTitle()||'Diagram').replace(/\.drawio$/i,'')+'.drawio';
     status.textContent='Sharing…';
-    const made=await drive.share(name,xml(),before?.id);
+    const made=await withProgress('Sharing '+name,p=>drive.share(name,xml(),before?.id,p.set));
     const link=new URL('/',location.origin);link.searchParams.set('share',made.token);
     if(key)try{localStorage.setItem(key,JSON.stringify({id:made.id}));}catch{}
     status.textContent='Shared copy is in CLF Diagrams › Shared in your Google Drive.';
@@ -461,22 +469,25 @@ export function attach(ui) {
   }
   // Copies diagrams from the firm Dropbox into the person's own Drive. Each copy is read back and compared before it counts.
   async function copyFromDropbox(){
-    const list=await db('list');
+    const list=await db('list',{},'Looking in firm Dropbox');
     if(!list.items.length)throw Error('There are no diagrams in the firm Dropbox.');
     const pick=await choose([{id:'*',label:'All '+list.items.length+' diagrams'},...list.items.map(i=>({id:'='+i.name,label:i.name}))],'firm Dropbox diagrams','Copy to my Google Drive');
     const names=pick==='*'?list.items.map(i=>i.name):[pick.slice(1)];
-    const have=new Set((await drive.list()).map(f=>f.name.toLowerCase()));
+    const have=new Set((await withProgress('Looking in Google Drive',()=>drive.list())).map(f=>f.name.toLowerCase()));
     let copied=0;const skipped=[],failed=[];
-    for(const name of names){
+    await withProgress('Copying to Google Drive',async p=>{
+    for(const [i,name] of names.entries()){
       status.textContent='Copying '+(copied+skipped.length+failed.length+1)+' of '+names.length+': '+name;
+      p.text('Copying '+(i+1)+' of '+names.length+': '+name);p.set(i/names.length);
       if(have.has((name+'.drawio').toLowerCase())){skipped.push(name);continue;}
       try{
-        const data=await db('open',{name});
-        const saved=await drive.save(name+'.drawio',data.xml,null);
+        const data=await db('open',{name},null);
+        const saved=await drive.save(name+'.drawio',data.xml,null,f=>p.set((i+f*.9)/names.length));
         if(await drive.open(saved.id)!==data.xml)throw Error('The copy did not read back the same.');
         copied++;have.add((name+'.drawio').toLowerCase());
       }catch(err){if(err.name==='AbortError')throw err;failed.push(name+' ('+err.message+')');}
     }
+    });
     status.textContent='Copied '+copied+', skipped '+skipped.length+' already in your Drive, failed '+failed.length+'.'+(failed.length?' Failed: '+failed.join('; ')+'.':'')+' The newest version of each was copied; earlier versions stay in the firm Dropbox. Nothing was removed from Dropbox.';
   }
   async function saveDrive(input){
@@ -493,7 +504,7 @@ export function attach(ui) {
         name=differentName(base.trim().replace(/\.drawio$/i,'')+'.drawio',previous);
       }
       if(input && input.revision!==await revision())throw Error('Diagram changed. Read it again.');
-      const saved=await drive.save(name,xml(),overwrite?previous.id:null);
+      const saved=await withProgress('Saving '+name+' to Google Drive',p=>drive.save(name,xml(),overwrite?previous.id:null,p.set));
       if(ui.getCurrentFile()===file)remember(file,saved);
       status.textContent='Saved '+saved.name+' to Google Drive.';noteSaved(file,'Google Drive',saved.name);
       return saved;
@@ -501,11 +512,11 @@ export function attach(ui) {
   }
   async function openDrive(requestedId,expectedRevision){
     if(expectedRevision && (typeof requestedId!=='string'||!requestedId))throw Error('fileId is required.');
-    const files=await drive.list();
+    const files=await withProgress('Looking in Google Drive',()=>drive.list());
     const id=requestedId??await choose(files.map(f=>({id:f.id,label:f.name})),'Drive diagrams');
     const selected=files.find(f=>f.id===id);
     if(!selected)throw Error('Choose a listed diagram.');
-    const data=await drive.open(id);
+    const data=await withProgress('Opening '+selected.name,p=>drive.open(id,p.set,selected.size));
     if(expectedRevision && expectedRevision!==await revision())throw Error('Diagram changed. Read it again.');
     if(!await restore(data,selected.name))throw Error('Open cancelled.');
     remember(ui.getCurrentFile(),selected);
@@ -513,9 +524,9 @@ export function attach(ui) {
   }
   async function insertFromDrive(){
     const target=ui.getCurrentFile(), page=ui.currentPage;
-    const files=await drive.list();
+    const files=await withProgress('Looking in Google Drive',()=>drive.list());
     const id=await choose(files.map(f=>({id:f.id,label:f.name})),'Drive diagrams','Insert into current diagram');
-    const xml=await drive.open(id);
+    const xml=await withProgress('Opening '+(files.find(f=>f.id===id)?.name||'diagram'),p=>drive.open(id,p.set,files.find(f=>f.id===id)?.size));
     if(ui.getCurrentFile()!==target || ui.currentPage!==page)throw Error('The active diagram or page changed. Start the import again.');
     const bounds=graph.getGraphBounds(),view=graph.view;
     const x=graph.snap(Math.max(0,bounds.x/view.scale-view.translate.x)+4*graph.gridSize);
@@ -552,18 +563,20 @@ export function attach(ui) {
   const portable=section('Portable copy and install','Download one HTML file that opens the diagram offline, or install CLF Diagrams as an app.');
   const attachments=document.createElement('input');attachments.type='file';attachments.multiple=true;
   const label=document.createElement('label');label.textContent='Attachments for portable HTML ';label.append(attachments);portable.insertBefore(label,group);
-  const htmlSave=button('Download portable HTML',async()=>{
+  const htmlSave=button('Download portable HTML',()=>withProgress('Building portable HTML',async p=>{
     const r=await fetch('/js/viewer-static.min.js');if(!r.ok)throw Error('Viewer download failed.');
-    const viewer=await new Promise(async(resolve,reject)=>{try{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(new Blob([await r.text()],{type:'text/javascript'}));}catch(error){reject(error);}}),box=document.createElement('div');box.className='mxgraph';
+    const script=await readText(r,f=>p.set(f*.5));
+    const viewer=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(new Blob([script],{type:'text/javascript'}));}),box=document.createElement('div');box.className='mxgraph';
     box.setAttribute('data-mxgraph',JSON.stringify({xml:xml(),toolbar:'pages zoom layers',resize:true,nav:true}));
     const links=document.createElement('section');
-    for(const file of attachments.files){
+    for(const [i,file] of [...attachments.files].entries()){
+      p.set(.5+.45*i/attachments.files.length);
       const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(reader.error);reader.onload=()=>resolve(reader.result);reader.readAsDataURL(file);});
       const a=document.createElement('a');a.textContent=file.name;a.download=file.name;a.href=data;links.append(a,document.createElement('br'));
     }
     const html='<!doctype html><meta charset="utf-8"><title>Diagram</title>'+box.outerHTML+links.outerHTML+'<script src="'+viewer+'"></script>';
     const href=URL.createObjectURL(new Blob([html],{type:'text/html'})),a=document.createElement('a');a.href=href;a.download='diagram.html';a.click();setTimeout(()=>URL.revokeObjectURL(href),30000);
-  });
+  }));
   button('Install app',async()=>{if(window.clfInstall){await window.clfInstall.prompt();window.clfInstall=null;}else status.textContent='Use Install app or Add to Home Screen in your browser menu.';});
   status.setAttribute('role','status');status.className='clf-muted';status.style.display='block';dialog.append(status);
   group=document.createElement('div');group.className='clf-actions';dialog.append(group);
@@ -574,7 +587,7 @@ export function attach(ui) {
     const input=document.createElement('input');input.type='file';input.accept='.drawio,.xml';
     const file=await new Promise(resolve=>{input.onchange=()=>resolve(input.files[0]);input.oncancel=()=>resolve(null);input.click();});
     if(!file)return;
-    const data=await file.text(),root=new DOMParser().parseFromString(data,'application/xml').documentElement.nodeName;
+    const data=await withProgress('Opening '+file.name,p=>readFile(file,p.set)),root=new DOMParser().parseFromString(data,'application/xml').documentElement.nodeName;
     if(!['mxfile','mxGraphModel'].includes(root))throw Error('That is not a draw.io diagram file.');
     await restore(data,file.name);
   }
@@ -669,13 +682,14 @@ export function attach(ui) {
   async function saveSharedCopy(){
     const name=projectName()+'.drawio';
     await connectDrive();
-    const saved=await drive.save(name,xml(),null);
+    const saved=await withProgress('Saving '+name+' to Google Drive',p=>drive.save(name,xml(),null,p.set));
     const address=new URL(location.href);address.searchParams.delete('share');history.replaceState(null,'',address);
     ui.getCurrentFile()?.rename?.(saved.name);
     setViewOnly(false);remember(ui.getCurrentFile(),saved);refreshDrive();
     status.textContent='Saved '+saved.name+' to your Google Drive. You are now working on your own copy.';noteSaved(ui.getCurrentFile(),'Google Drive',saved.name);
   }
-  function downloadCopy(){
+  async function downloadCopy(){
+    await withProgress('Saving a copy to this computer',async()=>{});
     const href=URL.createObjectURL(new Blob([xml()],{type:'application/xml'})),a=document.createElement('a');
     a.href=href;a.download='Shared diagram.drawio';a.click();setTimeout(()=>URL.revokeObjectURL(href),30000);
   }
@@ -690,7 +704,7 @@ export function attach(ui) {
   if(shareToken){
     setViewOnly(true);
     banner.firstChild.textContent='Opening shared diagram…';
-    drive.openShared(shareToken).then(data=>{
+    withProgress('Opening shared diagram',p=>drive.openShared(shareToken,p.set)).then(data=>{
       if(!['mxfile','mxGraphModel'].includes(new DOMParser().parseFromString(data,'application/xml').documentElement.nodeName))throw Error('The shared file is not a diagram.');
       ui.fileLoaded(new LocalFile(ui,data,'Shared diagram.drawio'));
       graph.setEnabled(false);

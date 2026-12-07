@@ -5,6 +5,7 @@ const upload = 'https://www.googleapis.com/upload/drive/v3/files';
 const query = "trashed = false and appProperties has { key='clfDiagram' and value='1' }";
 const folderType = 'application/vnd.google-apps.folder';
 const PIECE = 8 * 1024 * 1024; // a multiple of 256 KiB, as Drive requires for every piece but the last
+import {readText} from './clf-progress.mjs';
 const quote = text => "'" + String(text).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
 
 /** The Drive file id a share link names, read from the link token without trusting it (the Worker checks the signature). */
@@ -31,7 +32,7 @@ export function driveClient(request = (...a) => fetch(...a), {piece = PIECE} = {
 
   async function list() {
     const headers = await authorized();
-    const params = new URLSearchParams({q: query, orderBy:'modifiedTime desc', fields:'nextPageToken,files(id,name)',pageSize:'100'});
+    const params = new URLSearchParams({q: query, orderBy:'modifiedTime desc', fields:'nextPageToken,files(id,name,size)',pageSize:'100'});
     const items = [];
     let more;
     do {
@@ -45,11 +46,11 @@ export function driveClient(request = (...a) => fetch(...a), {piece = PIECE} = {
     return items;
   }
 
-  async function open(id) {
+  async function open(id, onProgress, size) {
     const headers = await authorized();
     const response = await request(api + '/' + encodeURIComponent(id) + '?alt=media', {headers});
     if (!response.ok) throw Error('Could not open the selected Drive diagram.');
-    return response.text();
+    return readText(response, onProgress, size);
   }
 
   // The app's own folder in the person's Drive ("CLF Diagrams"), and a folder inside it. Found by name, made when missing.
@@ -73,9 +74,11 @@ export function driveClient(request = (...a) => fetch(...a), {piece = PIECE} = {
   const appFolder = headers => folder(headers, 'CLF Diagrams');
 
   // One upload in pieces (Drive's resumable upload), so a diagram carrying large exhibits never has to fit in one request.
-  async function send(headers, metadata, xml, id) {
+  async function send(headers, metadata, xml, id, onProgress) {
     const body = xml instanceof Blob ? xml : new Blob([xml], {type:'application/xml'});
     const total = body.size;
+    // With a progress display, use smaller pieces (about 20 per file, at least 256 KiB) so the percentage moves smoothly.
+    const step = onProgress ? Math.min(piece, Math.max(262144, Math.ceil(total / 20 / 262144) * 262144)) : piece;
     const params = '?uploadType=resumable&keepRevisionForever=true&fields=id,name';
     const start = await request(upload + (id ? '/' + encodeURIComponent(id) : '') + params, {method: id ? 'PATCH' : 'POST',
       headers:{...headers, 'Content-Type':'application/json; charset=UTF-8', 'X-Upload-Content-Type':'application/xml', 'X-Upload-Content-Length':String(total)},
@@ -85,23 +88,24 @@ export function driveClient(request = (...a) => fetch(...a), {piece = PIECE} = {
     if (!target) throw Error('Google Drive did not start the upload.');
     let offset = 0;
     for (;;) {
-      const end = Math.min(total, offset + piece);
+      const end = Math.min(total, offset + step);
       const response = await request(target, {method:'PUT', headers:{'Content-Range': total ? 'bytes ' + offset + '-' + (end - 1) + '/' + total : 'bytes */0'}, body: body.slice(offset, end)});
-      if (response.status !== 308) return response;
+      if (response.status !== 308) { onProgress?.(1); return response; }
       const range = response.headers.get('Range');
       offset = range ? Number(range.split('-')[1]) + 1 : end;
+      onProgress?.(total ? offset / total : 1);
     }
   }
 
-  async function save(name, xml, id) {
+  async function save(name, xml, id, onProgress) {
     const headers = await authorized();
     if (id) {
       const info = await request(api+'/'+encodeURIComponent(id)+'?fields=trashed', {headers});
       if (info.status === 404 || (info.ok && (await info.json()).trashed)) id = null;
       else if (!info.ok) throw Error('Could not verify the existing Drive file.');
     }
-    const fresh = async () => send(headers, {name, mimeType:'application/xml', appProperties:{clfDiagram:'1'}, parents:[await appFolder(headers)]}, xml);
-    let response = id ? await send(headers, {name}, xml, id) : await fresh();
+    const fresh = async () => send(headers, {name, mimeType:'application/xml', appProperties:{clfDiagram:'1'}, parents:[await appFolder(headers)]}, xml, undefined, onProgress);
+    let response = id ? await send(headers, {name}, xml, id, onProgress) : await fresh();
     if (id && response.status === 404) response = await fresh();
     if (!response.ok) throw Error('Drive save failed ('+response.status+'). Earlier revisions are retained. If the revision limit is reached, save with a new name.');
     return response.json();
@@ -109,14 +113,14 @@ export function driveClient(request = (...a) => fetch(...a), {piece = PIECE} = {
 
   // Sharing puts a copy in "CLF Diagrams/Shared" in the sharer's own Drive, lets anyone with the link read that one copy,
   // and asks the Worker to sign a link naming it. The copy is not listed among the person's diagrams.
-  async function share(name, xml, id) {
+  async function share(name, xml, id, onProgress) {
     const headers = await authorized();
     if (id) {
       const info = await request(api+'/'+encodeURIComponent(id)+'?fields=trashed', {headers});
       if (!info.ok || (await info.json()).trashed) id = null;
     }
-    const response = id ? await send(headers, {name}, xml, id)
-      : await send(headers, {name, mimeType:'application/xml', appProperties:{clfShared:'1'}, parents:[await folder(headers, 'Shared', await appFolder(headers))]}, xml);
+    const response = id ? await send(headers, {name}, xml, id, onProgress)
+      : await send(headers, {name, mimeType:'application/xml', appProperties:{clfShared:'1'}, parents:[await folder(headers, 'Shared', await appFolder(headers))]}, xml, undefined, onProgress);
     if (!response.ok) throw Error('Could not put the shared copy in your Google Drive ('+response.status+').');
     const file = await response.json();
     const allowed = await request(api+'/'+encodeURIComponent(file.id)+'/permissions?fields=id', {method:'POST', headers:{...headers, 'Content-Type':'application/json'}, body:JSON.stringify({role:'reader', type:'anyone'})});
@@ -135,12 +139,12 @@ export function driveClient(request = (...a) => fetch(...a), {piece = PIECE} = {
   }
 
   /** Reads a diagram shared by link. Needs no sign-in: the Worker passes the one file the link names straight through. */
-  async function openShared(token) {
+  async function openShared(token, onProgress) {
     const id = sharedFileId(token);
     if (!id) throw Error('This share link is not complete. Ask for it again.');
     const response = await request('/api/google/shared/' + id, {headers:{'x-clf-share':token}});
     if (!response.ok) throw Error((await response.json().catch(() => ({}))).error || 'This shared diagram could not be opened.');
-    return response.text();
+    return readText(response, onProgress);
   }
 
   return {status:()=>session('status'),disconnect:()=>session('logout','POST'),list,open,save,share,unshare,openShared};
